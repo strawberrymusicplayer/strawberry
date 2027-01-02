@@ -220,6 +220,11 @@ class ScrobblerSettingsPageTest : public ::testing::Test {
     return !page_->findChild<LoginStateWidget*>(login_state_name)->findChild<QWidget*>(u"signed_in"_s)->isHidden();
   }
 
+  // The warning that ListenBrainz also needs the user token.
+  bool ShowsUserTokenWarning() const {
+    return !page_->findChild<LoginStateWidget*>(u"widget_listenbrainz_login_state"_s)->findChild<QWidget*>(u"account_type"_s)->isHidden();
+  }
+
   void SetText(const QString &name, const QString &text) const { page_->findChild<QLineEdit*>(name)->setText(text); }
 
   TestUrlHandler url_handler_;
@@ -329,16 +334,6 @@ TEST_F(ScrobblerSettingsPageTest, LoginStateIsUpdatedWhenCredentialsAreApplied) 
   ASSERT_TRUE(ShowsSignedIn(lastfm));
   ASSERT_TRUE(ShowsSignedIn(listenbrainz));
 
-  // ListenBrainz also needs the user token.
-  SetText(u"lineedit_listenbrainz_user_token"_s, QString());
-  page_->Apply();
-  EXPECT_TRUE(ShowsSignedIn(lastfm));
-  EXPECT_FALSE(ShowsSignedIn(listenbrainz));
-  SetText(u"lineedit_listenbrainz_user_token"_s, u"token"_s);
-  page_->Apply();
-  EXPECT_TRUE(ShowsSignedIn(lastfm));
-  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
-
   SetText(u"lineedit_lastfm_client_id"_s, u"other_id"_s);
   SetText(u"lineedit_listenbrainz_client_id"_s, u"other_id"_s);
   page_->Apply();
@@ -360,6 +355,52 @@ TEST_F(ScrobblerSettingsPageTest, ApplyKeepsLoginInProgress) {
     page_->Apply();
     EXPECT_FALSE(page_->findChild<QPushButton*>(button_name)->isEnabledTo(&*page_)) << button_name.toStdString();
   }
+
+}
+
+// Regression test: ListenBrainz needs both the login and the user token, but the page only showed that the user was signed in after a login without the user token, and that the user was not signed in when the settings were opened again.
+TEST_F(ScrobblerSettingsPageTest, MissingListenBrainzUserTokenIsShown) {
+
+  const QString listenbrainz = u"widget_listenbrainz_login_state"_s;
+  const QString user_token = u"lineedit_listenbrainz_user_token"_s;
+
+  // The warning is only shown when the user is signed in.
+  EXPECT_FALSE(ShowsSignedIn(listenbrainz));
+  EXPECT_FALSE(ShowsUserTokenWarning());
+
+  ASSERT_NO_FATAL_FAILURE(Login(u"button_listenbrainz_login"_s));
+  EXPECT_FALSE(ShowsUserTokenWarning());
+  Q_EMIT listenbrainz_scrobbler_->AuthenticationComplete(true);
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+  EXPECT_TRUE(ShowsUserTokenWarning());
+  SetText(user_token, u"token"_s);
+  EXPECT_FALSE(ShowsUserTokenWarning());
+
+  LoadWithSessions();
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+  EXPECT_FALSE(ShowsUserTokenWarning());
+
+  // The session is kept without the user token.
+  SetText(user_token, QString());
+  page_->Apply();
+  EXPECT_FALSE(listenbrainz_scrobbler_->authenticated());
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+  EXPECT_TRUE(ShowsUserTokenWarning());
+  page_->Load();
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+  EXPECT_TRUE(ShowsUserTokenWarning());
+
+  SetText(user_token, u"token"_s);
+  page_->Apply();
+  EXPECT_TRUE(listenbrainz_scrobbler_->authenticated());
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+  EXPECT_FALSE(ShowsUserTokenWarning());
+
+  SetText(user_token, QString());
+  EXPECT_TRUE(ShowsUserTokenWarning());
+  page_->findChild<LoginStateWidget*>(listenbrainz)->findChild<QPushButton*>(u"sign_out"_s)->click();
+  EXPECT_FALSE(ShowsSignedIn(listenbrainz));
+  EXPECT_FALSE(ShowsUserTokenWarning());
 
 }
 

@@ -6578,6 +6578,10 @@ Ertu viss um að þú viljir halda áfram?</translation>
       <translation>Settu inn notandateiknið þitt frá</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>Með þennan valkost virkan, verður skráning á hlustunarvenjum (scrobbles) sett í biðminni á disk en ekki sent til netþjónsins. Þetta má virkja í þeim tilfellum þegar netþjónninn eða internettengingin eru óstöðug, sé þetta óvirkt eru upplýsingarnar sendar.</translation>
     </message>

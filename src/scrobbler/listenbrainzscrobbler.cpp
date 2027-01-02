@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -158,10 +158,14 @@ ListenBrainzScrobbler::ListenBrainzScrobbler(const SharedPtr<ScrobblerSettingsSe
 
 }
 
+// Scrobbling needs both the login and the user token.
 bool ListenBrainzScrobbler::authenticated() const {
+  return logged_in() && !user_token_.isEmpty();
+}
 
-  return !oauth_->access_token().isEmpty() && !user_token_.isEmpty() && !user_token_rejected_;
-
+// Returns true when the user has logged in, also when the user token is missing.
+bool ListenBrainzScrobbler::logged_in() const {
+  return !oauth_->access_token().isEmpty() && !user_token_rejected_;
 }
 
 void ListenBrainzScrobbler::ReloadSettings() {

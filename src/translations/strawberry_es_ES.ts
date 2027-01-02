@@ -6577,6 +6577,10 @@ Are you sure you want to continue?</source>
       <translation>Introduzca su token de usuario de</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>Con esta opción activada, los registros de reproducción se almacenarán en caché en el disco pero no se enviarán al servidor. Esta opción puede activarse en casos en los que el servidor o la conexión a internet son inestables, los registros de reproducción se enviarán cuando la opción esté desactivada.</translation>
     </message>

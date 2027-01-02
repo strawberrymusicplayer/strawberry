@@ -6573,6 +6573,10 @@ Are you sure you want to continue?</source>
       <translation>输入您的用户令牌来自</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>启用此选项后，记录将缓存到磁盘，但不会发送到服务器。在服务器或互联网连接不稳定的情况下可以启用此选项，记录将在禁用该选项时发送。</translation>
     </message>

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -59,6 +59,7 @@ class ListenBrainzScrobbler : public ScrobblerService {
   bool enabled() const override { return enabled_; }
   bool authentication_required() const override { return true; }
   bool authenticated() const override;
+  bool logged_in() const;
   bool use_authorization_header() const override { return true; }
   QByteArray authorization_header() const override { return "Token " + user_token_.toUtf8(); }
   bool submitted() const override { return submitted_; }

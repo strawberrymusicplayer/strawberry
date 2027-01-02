@@ -78,6 +78,9 @@ ScrobblerSettingsPage::ScrobblerSettingsPage(SettingsDialog *dialog, const Share
   QObject::connect(ui_->checkbox_listenbrainz_use_custom_api_credentials, &QCheckBox::toggled, ui_->label_listenbrainz_client_id, &QLabel::setEnabled);
   QObject::connect(ui_->checkbox_listenbrainz_use_custom_api_credentials, &QCheckBox::toggled, ui_->label_listenbrainz_client_secret, &QLabel::setEnabled);
 
+  ui_->widget_listenbrainz_login_state->SetAccountTypeText(tr("The user token is missing, nothing is scrobbled to ListenBrainz without it."));
+  QObject::connect(ui_->lineedit_listenbrainz_user_token, &QLineEdit::textChanged, this, &ScrobblerSettingsPage::ListenBrainz_UpdateUserTokenWarning);
+
   ui_->label_listenbrainz_token->setText(u"<html><head/><body><p>"_s + tr("Enter your user token from") + QLatin1Char(' ') + u"<a href=\"https://listenbrainz.org/profile/\"><span style=\"text-decoration: underline; color:#0000ff;\">https://listenbrainz.org/profile/</span></a></p></body></html>"_s);
 
   resize(sizeHint());
@@ -161,7 +164,7 @@ void ScrobblerSettingsPage::Load() {
   ui_->lineedit_listenbrainz_client_secret->setText(s.value(ListenBrainzSettings::kClientSecret).toString());
   s.endGroup();
   ui_->lineedit_listenbrainz_user_token->setText(listenbrainzscrobbler_->user_token());
-  ListenBrainz_RefreshControls(listenbrainzscrobbler_->authenticated());
+  ListenBrainz_RefreshControls(listenbrainzscrobbler_->logged_in());
 
   Init(ui_->layout_scrobblersettingspage->parentWidget());
 
@@ -223,7 +226,7 @@ void ScrobblerSettingsPage::Save() {
 
   // The session is cleared when the API credentials were changed.
   if (!lastfm_waiting_for_auth_) LastFM_RefreshControls(lastfmscrobbler_->authenticated());
-  if (!listenbrainz_waiting_for_auth_) ListenBrainz_RefreshControls(listenbrainzscrobbler_->authenticated());
+  if (!listenbrainz_waiting_for_auth_) ListenBrainz_RefreshControls(listenbrainzscrobbler_->logged_in());
 
 }
 
@@ -281,6 +284,7 @@ void ScrobblerSettingsPage::ListenBrainz_Login() {
 
   listenbrainz_waiting_for_auth_ = true;
   ui_->widget_listenbrainz_login_state->SetLoggedIn(LoginStateWidget::State::LoginInProgress);
+  ListenBrainz_UpdateUserTokenWarning();
   listenbrainzscrobbler_->Authenticate();
 
 }
@@ -305,6 +309,17 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
 
 }
 
-void ScrobblerSettingsPage::ListenBrainz_RefreshControls(const bool authenticated) {
-  ui_->widget_listenbrainz_login_state->SetLoggedIn(authenticated ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+void ScrobblerSettingsPage::ListenBrainz_RefreshControls(const bool logged_in) {
+
+  ui_->widget_listenbrainz_login_state->SetLoggedIn(logged_in ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+  ListenBrainz_UpdateUserTokenWarning();
+
+}
+
+// The user token is needed in addition to the login, so a warning is shown when the user is signed in without it.
+void ScrobblerSettingsPage::ListenBrainz_UpdateUserTokenWarning() {
+
+  const bool logged_in = ui_->widget_listenbrainz_login_state->state() == LoginStateWidget::State::LoggedIn;
+  ui_->widget_listenbrainz_login_state->SetAccountTypeVisible(logged_in && ui_->lineedit_listenbrainz_user_token->text().isEmpty());
+
 }

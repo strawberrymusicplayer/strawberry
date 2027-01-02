@@ -52,6 +52,7 @@ class ScrobblerSettingsPage : public SettingsPage {
   void ListenBrainz_Login();
   void ListenBrainz_Logout();
   void ListenBrainz_AuthenticationComplete(const bool success, const QString &error = QString());
+  void ListenBrainz_UpdateUserTokenWarning();
 
  private:
   Ui_ScrobblerSettingsPage *ui_;
@@ -64,7 +65,7 @@ class ScrobblerSettingsPage : public SettingsPage {
   bool listenbrainz_waiting_for_auth_;
 
   void LastFM_RefreshControls(const bool authenticated);
-  void ListenBrainz_RefreshControls(const bool authenticated);
+  void ListenBrainz_RefreshControls(const bool logged_in);
 };
 
 #endif  // SCROBBLERSETTINGSPAGE_H

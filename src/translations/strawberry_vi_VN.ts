@@ -6573,6 +6573,10 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
       <translation>Nhập mã token người dùng từ</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>Khi bật tùy chọn này, scrobble sẽ được lưu tạm vào ổ đĩa nhưng không gửi tới máy chủ. Dùng khi máy chủ hoặc kết nối Internet không ổn định; scrobble sẽ được gửi khi tắt tùy chọn.</translation>
     </message>

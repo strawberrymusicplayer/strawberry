@@ -6578,6 +6578,10 @@ Kas soovid jätkata?</translation>
       <translation>Sisesta oma tunnusluba teenusest</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>Kui see eelistus on kasutusel, siis kraasimised salvestatakse kohalikus andmekogus ega saadeta serverile. Selline valik on mõeldud kasutamiseks, kui server ei toimi või internetiühendus on katkendlik. Valiku väljalülitamisel kogutud kraasimised salvestatakse serveris.</translation>
     </message>

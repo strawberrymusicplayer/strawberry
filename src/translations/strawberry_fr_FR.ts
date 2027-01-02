@@ -6578,6 +6578,10 @@ Are you sure you want to continue?</source>
       <translation>Entrez votre jeton d&apos;utilisateur depuis</translation>
     </message>
     <message>
+      <source>The user token is missing, nothing is scrobbled to ListenBrainz without it.</source>
+      <translation type="unfinished">The user token is missing, nothing is scrobbled to ListenBrainz without it.</translation>
+    </message>
+    <message>
       <source>With this option enabled, scrobbles will be cached to disk but not sent to the server. This option can be enabled in cases where the server or the internet connection is unstable, the scrobbles will be sent when the option is disabled.</source>
       <translation>Avec cette option activée, Scrobbles sera mis en cache sur le disque mais non envoyé au serveur. Cette option peut être activée dans les cas où le serveur ou la connexion Internet est instable, les Scrobbles seront envoyés lorsque l'option sera désactivée.</translation>
     </message>
