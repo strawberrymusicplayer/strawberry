@@ -175,10 +175,10 @@ void ScrobblerSettingsPage::Save() {
   Settings s;
 
   s.beginGroup(kSettingsGroup);
-  s.setValue(kEnabled, ui_->checkbox_enable->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kEnabled), ui_->checkbox_enable);
   s.setValue(kScrobbleButton, ui_->checkbox_scrobble_button->isChecked());
   s.setValue(kLoveButton, ui_->checkbox_love_button->isChecked());
-  s.setValue(kOffline, ui_->checkbox_offline->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kOffline), ui_->checkbox_offline);
   s.setValue(kSubmit, ui_->spinbox_submit->value());
   s.setValue(kAlbumArtist, ui_->checkbox_albumartist->isChecked());
   s.setValue(kShowErrorDialog, ui_->checkbox_show_error_dialog->isChecked());

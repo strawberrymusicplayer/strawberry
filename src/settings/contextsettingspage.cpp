@@ -189,12 +189,12 @@ void ContextSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
   s.setValue(kSettingsTitleFmt, ui_->context_custom_text1->text());
   s.setValue(kSettingsSummaryFmt, ui_->context_custom_text2->text());
-  s.setValue(kAlbum, ui_->checkbox_album->isChecked());
-  s.setValue(kTechnicalData, ui_->checkbox_technical_data->isChecked());
-  s.setValue(kSongLyrics, ui_->checkbox_song_lyrics->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kAlbum), ui_->checkbox_album);
+  SaveSharedCheckBox(s, QLatin1String(kTechnicalData), ui_->checkbox_technical_data);
+  SaveSharedCheckBox(s, QLatin1String(kSongLyrics), ui_->checkbox_song_lyrics);
   s.setValue(kSyncedLyrics, ui_->checkbox_synced_lyrics->isChecked());
   s.setValue(kSyncedLyricsClickToSeek, ui_->checkbox_synced_lyrics_click_to_seek->isChecked());
-  s.setValue(kSearchLyrics, ui_->checkbox_search_lyrics->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kSearchLyrics), ui_->checkbox_search_lyrics);
   s.setValue(kSyncedLyricsBold, ui_->checkbox_synced_lyrics_bold->isChecked());
   s.setValue(kSyncedLyricsItalic, ui_->checkbox_synced_lyrics_italic->isChecked());
   s.setValue(kSyncedLyricsSystemColor, ui_->checkbox_synced_lyrics_system_color->isChecked());
@@ -209,7 +209,7 @@ void ContextSettingsPage::Save() {
   s.endGroup();
 
   s.beginGroup(MainWindowSettings::kSettingsGroup);
-  s.setValue(MainWindowSettings::kSearchForCoverAuto, ui_->checkbox_search_cover->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(MainWindowSettings::kSearchForCoverAuto), ui_->checkbox_search_cover);
   s.endGroup();
 
 }

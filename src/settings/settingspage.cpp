@@ -172,6 +172,36 @@ void SettingsPage::Apply() {
 
 }
 
+// Returns true when the checkbox, radio button or combobox was changed since the settings were loaded or applied.
+bool SettingsPage::IsWidgetChanged(const QWidget *widget) const {
+
+  for (const QPair<QCheckBox*, Qt::CheckState> &checkbox : checkboxes_) {
+    if (checkbox.first == widget) return checkbox.first->checkState() != checkbox.second;
+  }
+  for (const QPair<QRadioButton*, bool> &radiobutton : radiobuttons_) {
+    if (radiobutton.first == widget) return radiobutton.first->isChecked() != radiobutton.second;
+  }
+  for (const QPair<QComboBox*, QPair<int, QString>> &combobox : comboboxes_) {
+    if (combobox.first == widget) return combobox.first->currentIndex() != combobox.second.first || combobox.first->currentText() != combobox.second.second;
+  }
+
+  return false;
+
+}
+
+// Saves an option which can also be changed outside the settings dialog while it's open, like in the main window.
+// It's only saved when it was changed on the page, otherwise the change made outside the dialog is kept and shown on the page.
+void SettingsPage::SaveSharedCheckBox(Settings &s, const QString &key, QCheckBox *checkbox) const {
+
+  if (IsWidgetChanged(checkbox) || !s.contains(key)) {
+    s.setValue(key, checkbox->isChecked());
+  }
+  else {
+    checkbox->setChecked(s.value(key).toBool());
+  }
+
+}
+
 void SettingsPage::ComboBoxLoadFromSettings(const Settings &s, QComboBox *combobox, const QString &setting, const QString &default_value) {
 
   QString value = s.value(setting, default_value).toString();

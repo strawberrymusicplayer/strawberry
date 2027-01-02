@@ -24,6 +24,7 @@
 #include <QList>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QCheckBox>
 
@@ -167,6 +168,43 @@ TEST_F(ContextSettingsPageTest, SavedCheckBoxesAreKeptAfterCancel) {
   page.Reject();
   page.Load();
   EXPECT_EQ(states, CheckBoxStates(page));
+
+}
+
+// Regression test: options changed in the context view or the main window while the settings dialog was open were changed back when another option on the page was saved.
+TEST_F(ContextSettingsPageTest, OptionsChangedOutsideThePageAreKept) {
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  page.Apply();
+
+  const QMap<QString, QString> shared_options{
+    {u"checkbox_album"_s, QLatin1String(ContextSettings::kSettingsGroup) + u'/' + QLatin1String(ContextSettings::kAlbum)},
+    {u"checkbox_technical_data"_s, QLatin1String(ContextSettings::kSettingsGroup) + u'/' + QLatin1String(ContextSettings::kTechnicalData)},
+    {u"checkbox_song_lyrics"_s, QLatin1String(ContextSettings::kSettingsGroup) + u'/' + QLatin1String(ContextSettings::kSongLyrics)},
+    {u"checkbox_search_lyrics"_s, QLatin1String(ContextSettings::kSettingsGroup) + u'/' + QLatin1String(ContextSettings::kSearchLyrics)},
+    {u"checkbox_search_cover"_s, QLatin1String(MainWindowSettings::kSettingsGroup) + u'/' + QLatin1String(MainWindowSettings::kSearchForCoverAuto)},
+  };
+  const QStringList names = shared_options.keys();
+  for (const QString &name : names) {
+    SCOPED_TRACE(name.toStdString());
+    const QString key = shared_options.value(name);
+    QCheckBox *checkbox = CheckBox(&page, name);
+    ASSERT_NE(nullptr, checkbox);
+    ASSERT_TRUE(Settings().contains(key));
+    const bool changed = !Settings().value(key).toBool();
+    Settings().setValue(key, changed);
+
+    CheckBox(&page, u"checkbox_synced_lyrics_click_to_seek"_s)->toggle();
+    page.Apply();
+    EXPECT_EQ(changed, Settings().value(key).toBool());
+    EXPECT_EQ(changed, checkbox->isChecked());
+
+    // Changing it on the page is saved.
+    checkbox->setChecked(!changed);
+    page.Apply();
+    EXPECT_EQ(!changed, Settings().value(key).toBool());
+  }
 
 }
 

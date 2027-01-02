@@ -326,6 +326,7 @@ if(HAVE_SUBSONIC OR HAVE_JELLYFIN)
 endif()
 
 if(HAVE_MOODBAR)
+  add_test_file(src/moodbarsettingspage_test.cpp true)
   add_test_file(src/moodbarbuilder_test.cpp false)
   add_test_file(src/moodbarloader_test.cpp false)
   add_test_file(src/moodbarpipeline_test.cpp false)

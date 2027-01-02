@@ -24,6 +24,7 @@
 #include <memory>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QList>
 #include <QMessageBox>
@@ -237,6 +238,36 @@ TEST_F(ScrobblerSettingsPageTest, LastFMLoginFailureIsOnlyShownWithDialog) {
 
 TEST_F(ScrobblerSettingsPageTest, ListenBrainzLoginFailureIsOnlyShownWithDialog) {
   TestLoginFailure(u"button_listenbrainz_login"_s);
+}
+
+// Regression test: turning scrobbling on or off in the main window while the settings dialog was open was changed back when another option on the page was saved.
+TEST_F(ScrobblerSettingsPageTest, ScrobblingToggledOutsideThePageIsKept) {
+
+  QCheckBox *checkbox_enable = page_->findChild<QCheckBox*>(u"checkbox_enable"_s);
+  QCheckBox *checkbox_offline = page_->findChild<QCheckBox*>(u"checkbox_offline"_s);
+  ASSERT_NE(nullptr, checkbox_enable);
+  ASSERT_NE(nullptr, checkbox_offline);
+  ASSERT_FALSE(scrobbler_->enabled());
+  ASSERT_FALSE(scrobbler_->offline());
+
+  scrobbler_->ToggleScrobbling();
+  scrobbler_->ToggleOffline();
+  ASSERT_TRUE(scrobbler_->enabled());
+  submit_delay_->setValue(kChangedSubmitDelay);
+  page_->Apply();
+  EXPECT_EQ(kChangedSubmitDelay, SavedSubmitDelay());
+  EXPECT_TRUE(scrobbler_->enabled());
+  EXPECT_TRUE(scrobbler_->offline());
+  EXPECT_TRUE(checkbox_enable->isChecked());
+  EXPECT_TRUE(checkbox_offline->isChecked());
+
+  // Changing it on the page is saved.
+  checkbox_enable->setChecked(false);
+  checkbox_offline->setChecked(false);
+  page_->Apply();
+  EXPECT_FALSE(scrobbler_->enabled());
+  EXPECT_FALSE(scrobbler_->offline());
+
 }
 
 }  // namespace
