@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -56,7 +56,7 @@ QobuzSettingsPage::QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<Str
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &QobuzSettingsPage::LogoutClicked);
   QObject::connect(ui_->button_fetch_api_credentials, &QPushButton::clicked, this, &QobuzSettingsPage::FetchApiCredentialsClicked);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
   ui_->format->addItem(u"MP3 320"_s, 5);
   ui_->format->addItem(u"FLAC Lossless"_s, 6);
@@ -150,6 +150,7 @@ void QobuzSettingsPage::Save() {
 
 }
 
+// The API credentials shown are saved and loaded into the service first, since the session is saved by the login even if the dialog is cancelled, and can only be used with the API credentials it was granted for.
 void QobuzSettingsPage::LoginClicked() {
 
   if (ui_->app_id->text().isEmpty()) {
@@ -168,8 +169,16 @@ void QobuzSettingsPage::LoginClicked() {
   const SharedPtr<QobuzService> qobuz_service = service<QobuzService>();
   if (!qobuz_service) return;
 
-  qobuz_service->Authenticate(ui_->app_id->text(), ui_->app_secret->text(), ui_->private_key->text());
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  s.setValue(kAppId, ui_->app_id->text());
+  s.setValue(kAppSecret, ui_->app_secret->text());
+  s.setValue(kPrivateKey, ui_->private_key->text());
+  s.endGroup();
+  qobuz_service->ReloadSettings();
+
   ui_->button_login->setEnabled(false);
+  qobuz_service->Authenticate();
 
 }
 

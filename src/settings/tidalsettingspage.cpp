@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -57,7 +57,7 @@ TidalSettingsPage::TidalSettingsPage(SettingsDialog *dialog, const SharedPtr<Str
   QObject::connect(ui_->button_login, &QPushButton::clicked, this, &TidalSettingsPage::LoginClicked);
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &TidalSettingsPage::LogoutClicked);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
   ui_->quality->addItem(u"Low"_s, u"LOW"_s);
   ui_->quality->addItem(u"High"_s, u"HIGH"_s);
@@ -176,6 +176,7 @@ void TidalSettingsPage::Save() {
 
 }
 
+// The client ID shown is saved and loaded into the service first, since the session is saved by the login even if the dialog is cancelled, and can only be refreshed with the client ID it was granted for.
 void TidalSettingsPage::LoginClicked() {
 
   // When not using a custom client ID, ui_->client_id is intentionally left blank (see Load()) - fall back to the compiled-in default rather than treating that as "missing". Mirrors TidalService::ReloadSettings()'s own use_custom_client_id logic.
@@ -190,8 +191,15 @@ void TidalSettingsPage::LoginClicked() {
   const SharedPtr<TidalService> tidal_service = service<TidalService>();
   if (!tidal_service) return;
 
-  tidal_service->StartAuthorization(client_id);
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  s.setValue(kClientId, ui_->client_id->text());
+  s.setValue(kUseCustomClientId, ui_->checkbox_use_custom_client_id->isChecked());
+  s.endGroup();
+  tidal_service->ReloadSettings();
+
   ui_->button_login->setEnabled(false);
+  tidal_service->StartAuthorization();
 
 }
 

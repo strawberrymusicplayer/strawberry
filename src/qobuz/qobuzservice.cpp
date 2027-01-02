@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -279,16 +279,6 @@ void QobuzService::ReloadSettings() {
   user_auth_token_ = s.value(QobuzSettings::kUserAuthToken).toString();
 
   s.endGroup();
-
-}
-
-void QobuzService::Authenticate(const QString &app_id, const QString &app_secret, const QString &private_key) {
-
-  app_id_ = app_id;
-  app_secret_ = app_secret;
-  private_key_ = private_key;
-
-  Authenticate();
 
 }
 
