@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -46,6 +46,8 @@ QVariant FilterTree::DataFromColumn(const FilterColumn filter_column, const Song
       return song.effective_albumsort();
     case FilterColumn::Title:
       return song.PrettyTitle();
+    case FilterColumn::TitleTag:
+      return song.title();
     case FilterColumn::TitleSort:
       return song.effective_titlesort();
     case FilterColumn::Composer:

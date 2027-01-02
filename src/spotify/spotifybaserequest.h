@@ -25,7 +25,7 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 
 class QNetworkReply;
 class NetworkAccessManager;

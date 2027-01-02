@@ -1469,17 +1469,6 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Terminal</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Executa</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,8 +3113,8 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
       <translation type="unfinished">Use KGlobalAccel shortcuts when available</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
-      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</translation>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
   <context>
@@ -3566,8 +3555,8 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
       <translation>Gestor de &amp;cobertes</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Esteu segur que voleu continuar?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausa</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Reprodueix</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Esteu segur que voleu continuar?</translation>
       <translation>Mou cap avall</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Amunt</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Mou cap amunt</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Esteu segur que voleu continuar?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Terminal</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Executa</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Esteu segur que voleu continuar?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Pausa</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Reprodueix</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

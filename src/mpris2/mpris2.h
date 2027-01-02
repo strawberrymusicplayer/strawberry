@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -217,17 +217,22 @@ class Mpris2 : public QObject {
   void PlaylistManagerInitialized();
   void AllPlaylistsLoaded();
   void CurrentSongChanged(const Song &song);
+  void CurrentSongMetadataChanged();
   void ShuffleModeChanged();
   void RepeatModeChanged();
   void PlaylistChangedSlot(Playlist *playlist);
   void PlaylistRenamed(const int id, const QString &new_name);
   void PlaylistQueueChanged(Playlist *playlist);
+  void PlaylistPlayableItemsChanged(Playlist *playlist);
+  void PlaylistDynamicModeChanged(Playlist *playlist);
   void PlaylistCollectionChanged();
   void ActivePlaylistChanged(Playlist *playlist);
   void QueueActivePlaylistNotification();
   void EmitActivePlaylistChanged();
   void QueueCapabilitiesNotification();
   void EmitQueuedCapabilities();
+  void QueueTrackListNotification();
+  void EmitQueuedTrackList();
   void PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid &after_track_id);
   void PlaylistItemsRemoved(const int playlist_id, const QList<QUuid> &track_ids);
   void PlaylistItemMetadataChanged(const int playlist_id, const QUuid &track_id);
@@ -236,18 +241,23 @@ class Mpris2 : public QObject {
   void EmitNotification(const QString &name);
   void EmitNotification(const QString &name, const QVariant &value);
   void EmitNotification(const QString &name, const QVariant &value, const QString &mprisEntity);
+  void EmitPropertiesChanged(const QString &mprisEntity, const QVariantMap &changed_properties, const QStringList &invalidated_properties);
 
   QString PlaybackStatus(EngineBase::State state) const;
 
   SharedPtr<PlaylistItem> current_playlist_item() const;
   QUuid current_playlist_item_uuid() const;
   QDBusObjectPath current_track_id(const QUuid &current_row) const;
+  QList<QUuid> TrackListUuids() const;
 
+  bool CanPlay(const EngineBase::State state) const;
   bool CanSeek(EngineBase::State state) const;
 
   QString DesktopEntryAbsolutePath() const;
 
   static QUuid GetTrackObjectPathUuid(const QDBusObjectPath &track_object_path);
+
+  void UpdateMetadata(const QString &art_url);
 
   void EmitCapabilities();
 
@@ -261,6 +271,8 @@ class Mpris2 : public QObject {
   int active_playlist_id_;
   bool active_playlist_notification_pending_;
   bool capabilities_notification_pending_;
+  bool track_list_notification_pending_;
+  Track_Ids last_track_ids_;
 };
 
 #endif  // MPRIS2_H

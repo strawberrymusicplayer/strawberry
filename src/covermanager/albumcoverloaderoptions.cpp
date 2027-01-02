@@ -20,9 +20,8 @@
 #include "albumcoverloaderoptions.h"
 
 #include <QStringList>
-#include <QSettings>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/coverssettings.h"
 
 using namespace Qt::Literals::StringLiterals;

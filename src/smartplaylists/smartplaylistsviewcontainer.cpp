@@ -21,13 +21,12 @@
 
 #include <QWidget>
 #include <QMenu>
-#include <QSettings>
 #include <QShowEvent>
 #include <QMessageBox>
 
 #include "core/iconloader.h"
 #include "core/mimedata.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/appearancesettings.h"
 
 #include "smartplaylistsviewcontainer.h"

@@ -67,11 +67,12 @@
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectiondirectory.h"
+#include "collection/collectionsubdirectory.h"
 #include "collection/collectionwatcher.h"
-#include "core/filesystemwatcherinterface.h"
+#include "filesystemwatcher/filesystemwatcherinterface.h"
 #include "constants/collectionsettings.h"
 #include "constants/timeconstants.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;

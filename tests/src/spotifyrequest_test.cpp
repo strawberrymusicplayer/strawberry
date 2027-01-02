@@ -47,10 +47,10 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
-#include "core/networkaccessmanager.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
 #include "collection/collectionbackend.h"
 #include "constants/spotifysettings.h"
 #include "spotify/spotifyservice.h"

@@ -29,8 +29,8 @@
 #include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
+#include "network/networkaccessmanager.h"
 #include "streaming/streamingservices.h"
 #include "spotify/spotifyservice.h"
 #include "albumcoverfetcher.h"

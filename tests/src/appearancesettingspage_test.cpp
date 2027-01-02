@@ -32,8 +32,8 @@
 #include <QRadioButton>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/appearance.h"
+#include "settings/settings.h"
 #include "settings/appearancesettingspage.h"
 #include "constants/appearancesettings.h"
 

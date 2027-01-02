@@ -45,7 +45,7 @@
 #include <QQueue>
 
 #include "includes/shared_ptr.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "core/song.h"
 #include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/albumcoverloaderresult.h"

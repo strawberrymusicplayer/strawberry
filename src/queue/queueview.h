@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,6 +31,8 @@
 
 #include "includes/shared_ptr.h"
 
+class QKeySequence;
+class QToolButton;
 class Playlist;
 class PlaylistManager;
 class QueuedItemDelegate;
@@ -50,6 +52,8 @@ class QueueView : public QWidget {
   void CurrentPlaylistChanged(Playlist *playlist);
   void PlaylistDestroyed();
   void UpdateButtonState();
+  void TracksAboutToBeRemoved();
+  void TracksRemoved();
 
   void MoveUp();
   void MoveDown();
@@ -57,6 +61,7 @@ class QueueView : public QWidget {
   void Clear();
 
  private:
+  void AddListShortcut(const QKeySequence &key_sequence, QToolButton *button);
   QList<int> SelectedRows() const;
 
   Ui_QueueView *ui_;
@@ -64,6 +69,7 @@ class QueueView : public QWidget {
 
   SharedPtr<PlaylistManager> playlist_manager_;
   Playlist *current_playlist_;
+  bool removing_tracks_;
 };
 
 #endif  // QUEUEVIEW_H

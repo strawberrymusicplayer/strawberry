@@ -28,7 +28,7 @@
 #include <QJsonObject>
 
 #include "includes/shared_ptr.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 #include "jellyfinservice.h"
 
 class QNetworkReply;

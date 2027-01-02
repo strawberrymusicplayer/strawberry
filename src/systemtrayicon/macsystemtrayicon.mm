@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,9 +32,11 @@
 #include <QIcon>
 #include <QAction>
 
+#include <AppKit/NSCell.h>
 #include <AppKit/NSMenu.h>
 #include <AppKit/NSMenuItem.h>
 
+#include "systemtrayiconutils.h"
 #include "macsystemtrayicon.h"
 
 #include "includes/mac_delegate.h"
@@ -45,6 +47,9 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+// The size of the dock tile is 128x128 points, this is the size in pixels on Retina screens.
+constexpr int kIconSize = 256;
 
 // Returns the text of the action for the dock menu, which has no mnemonics, so the '&' marking the mnemonic is removed, and "&&" is a literal '&'.
 QString MenuItemText(const QAction *action) {
@@ -65,6 +70,11 @@ QString MenuItemText(const QAction *action) {
 
   return menu_item_text;
 
+}
+
+// Returns whether the action has a check mark in the dock menu.
+NSControlStateValue MenuItemState(const QAction *action) {
+  return action->isCheckable() && action->isChecked() ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 }  // namespace
@@ -99,11 +109,17 @@ QString MenuItemText(const QAction *action) {
 
 class MacSystemTrayIconPrivate {
  public:
-  MacSystemTrayIconPrivate() {
+  MacSystemTrayIconPrivate()
+      : mute_separator_(nil),
+        mute_item_(nil),
+        love_separator_(nil),
+        love_item_(nil),
+        mute_visible_(true),
+        love_visible_(true) {
     dock_menu_ = [[NSMenu alloc] initWithTitle:@"DockMenu"];
 
     // This file is not built with automatic reference counting, so the objects which are allocated are released in the destructor, and the strings from toNSString() are autoreleased.
-    const QString title = QCoreApplication::translate("SystemTrayIcon", "Now Playing");
+    const QString title = SystemTrayIconUtils::NowPlayingText();
     now_playing_ = [[NSMenuItem alloc] initWithTitle:title.toNSString() action:nullptr keyEquivalent:@""];
     now_playing_artist_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
     now_playing_title_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
@@ -125,6 +141,10 @@ class MacSystemTrayIconPrivate {
     [now_playing_ release];
     [now_playing_artist_ release];
     [now_playing_title_ release];
+    [mute_separator_ release];
+    [mute_item_ release];
+    [love_separator_ release];
+    [love_item_ release];
     [dock_menu_ release];
     // The menu items do not retain their targets, so they are released after the menu.
     for (Target *target : std::as_const(targets_)) {
@@ -132,26 +152,50 @@ class MacSystemTrayIconPrivate {
     }
   }
 
-  void AddMenuItem(QAction *action) {
+  NSMenuItem *CreateMenuItem(QAction *action) {
     // Create an object that can receive user clicks and pass them on to the QAction.
     Target *target = [[Target alloc] initWithQAction:action];
     targets_ << target;
     NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:MenuItemText(action).toNSString() action:@selector(clicked) keyEquivalent:@""] autorelease];
     [item setEnabled:action->isEnabled()];
+    [item setState:MenuItemState(action)];
     [item setTarget:target];
-    [dock_menu_ addItem:item];
     actions_[action] = item;
+    return item;
+  }
+
+  void AddMenuItem(QAction *action) {
+    [dock_menu_ addItem:CreateMenuItem(action)];
+  }
+
+  // Mute and love are added after the other items, they are retained since they are removed from the menu while they are not visible.
+  void AddMuteAndLove(QAction *mute, QAction *love) {
+    mute_separator_ = [[NSMenuItem separatorItem] retain];
+    mute_item_ = [CreateMenuItem(mute) retain];
+    love_separator_ = [[NSMenuItem separatorItem] retain];
+    love_item_ = [CreateMenuItem(love) retain];
+    mute_visible_ = mute->isVisible();
+    love_visible_ = love->isVisible();
+    UpdateMuteAndLove();
+  }
+
+  bool mute_visible() const { return mute_visible_; }
+
+  void SetMuteVisible(const bool visible) {
+    mute_visible_ = visible;
+    UpdateMuteAndLove();
+  }
+
+  void SetLoveVisible(const bool visible) {
+    love_visible_ = visible;
+    UpdateMuteAndLove();
   }
 
   void ActionChanged(QAction *action) {
     NSMenuItem *item = actions_[action];
-    // The text is changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
+    // The text and check mark are changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
     [item setTitle:MenuItemText(action).toNSString()];
-  }
-
-  void AddSeparator() {
-    NSMenuItem *separator = [NSMenuItem separatorItem];
-    [dock_menu_ addItem:separator];
+    [item setState:MenuItemState(action)];
   }
 
   void ShowNowPlaying(const QString &artist, const QString &title) {
@@ -171,6 +215,22 @@ class MacSystemTrayIconPrivate {
   }
 
  private:
+  // Hiding doesn't work in the dock menu, so the items are removed with their separators, and the visible ones are added again in the same order.
+  void UpdateMuteAndLove() {
+    HideItem(mute_separator_);
+    HideItem(mute_item_);
+    HideItem(love_separator_);
+    HideItem(love_item_);
+    if (mute_visible_) {
+      [dock_menu_ addItem:mute_separator_];
+      [dock_menu_ addItem:mute_item_];
+    }
+    if (love_visible_) {
+      [dock_menu_ addItem:love_separator_];
+      [dock_menu_ addItem:love_item_];
+    }
+  }
+
   void HideItem(NSMenuItem *item) {
     if ([dock_menu_ indexOfItem:item] != -1) {
       [dock_menu_ removeItem:item];
@@ -190,14 +250,20 @@ class MacSystemTrayIconPrivate {
   NSMenuItem *now_playing_;
   NSMenuItem *now_playing_artist_;
   NSMenuItem *now_playing_title_;
+  NSMenuItem *mute_separator_;
+  NSMenuItem *mute_item_;
+  NSMenuItem *love_separator_;
+  NSMenuItem *love_item_;
+  bool mute_visible_;
+  bool love_visible_;
 
   Q_DISABLE_COPY(MacSystemTrayIconPrivate);
 };
 
-SystemTrayIcon::SystemTrayIcon(QObject *parent)
-    : QObject(parent),
-      normal_icon_(QPixmap(u":/pictures/strawberry.png"_s).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
-      grey_icon_(QPixmap(u":/pictures/strawberry-grey.png"_s).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
+MacSystemTrayIcon::MacSystemTrayIcon(QObject *parent)
+    : SystemTrayIconInterface(parent),
+      normal_icon_(QPixmap(u":/pictures/strawberry.png"_s).scaled(kIconSize, kIconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
+      grey_icon_(QPixmap(u":/pictures/strawberry-grey.png"_s).scaled(kIconSize, kIconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
       playing_icon_(u":/pictures/tiny-play.png"_s),
       paused_icon_(u":/pictures/tiny-pause.png"_s),
       trayicon_progress_(false),
@@ -207,16 +273,20 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
 
 }
 
-SystemTrayIcon::~SystemTrayIcon() {}
+MacSystemTrayIcon::~MacSystemTrayIcon() {}
 
-void SystemTrayIcon::SetTrayiconProgress(const bool enabled) {
+void MacSystemTrayIcon::setVisible(const bool visible) {
+  Q_UNUSED(visible)
+}
+
+void MacSystemTrayIcon::SetTrayiconProgress(const bool enabled) {
 
   trayicon_progress_ = enabled;
   UpdateIcon();
 
 }
 
-void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit) {
+void MacSystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit) {
 
   p_ = std::make_unique<MacSystemTrayIconPrivate>();
 
@@ -225,33 +295,60 @@ void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, 
   SetupMenuItem(stop);
   SetupMenuItem(stop_after);
   SetupMenuItem(next);
-  p_->AddSeparator();
-  SetupMenuItem(mute);
-  p_->AddSeparator();
-  SetupMenuItem(love);
+  p_->AddMuteAndLove(mute, love);
+  QObject::connect(mute, &QAction::changed, this, &MacSystemTrayIcon::ActionChanged);
+  QObject::connect(love, &QAction::changed, this, &MacSystemTrayIcon::ActionChanged);
   Q_UNUSED(quit);  // Mac already has a Quit item.
 
 }
 
-void SystemTrayIcon::SetupMenuItem(QAction *action) {
+void MacSystemTrayIcon::SetupMenuItem(QAction *action) {
   p_->AddMenuItem(action);
-  QObject::connect(action, &QAction::changed, this, &SystemTrayIcon::ActionChanged);
+  QObject::connect(action, &QAction::changed, this, &MacSystemTrayIcon::ActionChanged);
 }
 
-void SystemTrayIcon::UpdateIcon() {
+void MacSystemTrayIcon::ShowPopup(const QString &summary, const QString &message, const int timeout) {
 
-  QApplication::setWindowIcon(CreateIcon(normal_icon_, grey_icon_));
+  Q_UNUSED(summary)
+  Q_UNUSED(message)
+  Q_UNUSED(timeout)
 
 }
 
-void SystemTrayIcon::ActionChanged() {
+bool MacSystemTrayIcon::MuteEnabled() const {
+  return p_ && p_->mute_visible();
+}
+
+void MacSystemTrayIcon::SetMuteEnabled(const bool enabled) {
+  if (p_) p_->SetMuteVisible(enabled);
+}
+
+void MacSystemTrayIcon::MuteButtonStateChanged(const bool value) {
+  Q_UNUSED(value)
+}
+
+void MacSystemTrayIcon::LoveVisibilityChanged(const bool value) {
+  if (p_) p_->SetLoveVisible(value);
+}
+
+void MacSystemTrayIcon::LoveStateChanged(const bool value) {
+  Q_UNUSED(value)
+}
+
+void MacSystemTrayIcon::UpdateIcon() {
+
+  QApplication::setWindowIcon(SystemTrayIconUtils::CreateIcon(normal_icon_, grey_icon_, current_state_icon_, trayicon_progress_, song_progress_));
+
+}
+
+void MacSystemTrayIcon::ActionChanged() {
 
   QAction *action = qobject_cast<QAction*>(sender());
   p_->ActionChanged(action);
 
 }
 
-void SystemTrayIcon::SetPlaying(const bool enable_play_pause) {
+void MacSystemTrayIcon::SetPlaying(const bool enable_play_pause) {
 
   Q_UNUSED(enable_play_pause);
 
@@ -260,32 +357,32 @@ void SystemTrayIcon::SetPlaying(const bool enable_play_pause) {
 
 }
 
-void SystemTrayIcon::SetPaused() {
+void MacSystemTrayIcon::SetPaused() {
 
   current_state_icon_ = paused_icon_;
   UpdateIcon();
 
 }
 
-void SystemTrayIcon::SetStopped() {
+void MacSystemTrayIcon::SetStopped() {
 
   current_state_icon_ = QPixmap();
   UpdateIcon();
 
 }
 
-void SystemTrayIcon::SetProgress(const int percentage) {
+void MacSystemTrayIcon::SetProgress(const int percentage) {
 
   song_progress_ = percentage;
   if (trayicon_progress_) UpdateIcon();
 
 }
 
-void SystemTrayIcon::ClearNowPlaying() {
+void MacSystemTrayIcon::ClearNowPlaying() {
   p_->ClearNowPlaying();
 }
 
-void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
+void MacSystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
   Q_UNUSED(url)
   p_->ShowNowPlaying(song.artist(), song.PrettyTitle());
 }

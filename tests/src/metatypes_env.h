@@ -31,6 +31,7 @@
 #include "core/songloader.h"
 #include "core/metatypes.h"
 #include "collection/collectiondirectory.h"
+#include "collection/collectionsubdirectory.h"
 
 class MetatypesEnvironment : public ::testing::Environment {
  public:

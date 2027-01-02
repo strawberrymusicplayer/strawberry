@@ -46,7 +46,7 @@
 #include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "radios/radioservices.h"
 #include "radios/radioservice.h"
 #include "radios/radiobackend.h"

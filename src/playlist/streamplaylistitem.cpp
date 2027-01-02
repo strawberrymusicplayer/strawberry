@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,7 +24,6 @@
 #include <QUuid>
 
 #include "streamplaylistitem.h"
-#include "core/sqlrow.h"
 
 StreamPlaylistItem::StreamPlaylistItem(const Song::Source source, const QUuid &uuid)
     : PlaylistItem(source, uuid),
@@ -46,9 +45,9 @@ void StreamPlaylistItem::InitMetadata() {
 
 }
 
-bool StreamPlaylistItem::InitFromQuery(const SqlRow &query) {
+bool StreamPlaylistItem::InitFromQuery(const QSqlRecord &record) {
 
-  song_.InitFromQuery(query, false, static_cast<int>(Song::kRowIdColumns.count()));
+  song_.InitFromQuery(record, false, static_cast<int>(Song::kRowIdColumns.count()));
   InitMetadata();
   return true;
 

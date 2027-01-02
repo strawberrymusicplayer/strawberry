@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@
 #include <QString>
 #include <QStringList>
 #include <QMimeData>
+#include <QTimer>
 #include <QAbstractItemModel>
 #include <QAbstractProxyModel>
 
@@ -48,10 +49,15 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 constexpr char kRowsMimetype[] = "application/x-strawberry-queue-rows";
+constexpr int kUpdateTotalLengthDelayMs = 100;
 }
 
-Queue::Queue(Playlist *playlist, QObject *parent) : QAbstractProxyModel(parent), proxy_rows_valid_(false), playlist_(playlist), total_length_ns_(0) {
+Queue::Queue(Playlist *playlist, QObject *parent) : QAbstractProxyModel(parent), proxy_rows_valid_(false), playlist_(playlist), timer_update_total_length_(new QTimer(this)), total_length_ns_(0) {
 
+  timer_update_total_length_->setSingleShot(true);
+  timer_update_total_length_->setInterval(kUpdateTotalLengthDelayMs);
+
+  QObject::connect(timer_update_total_length_, &QTimer::timeout, this, &Queue::UpdateTotalLength);
   QObject::connect(this, &Queue::ItemCountChanged, this, &Queue::UpdateTotalLength);
   QObject::connect(this, &Queue::TotalLengthChanged, this, &Queue::UpdateSummaryText);
 
@@ -123,6 +129,7 @@ void Queue::setSourceModel(QAbstractItemModel *source_model) {
 
 }
 
+// The playlist updates many tracks one at a time, and the total length is calculated from all tracks in the queue, so it's updated once shortly after the tracks.
 void Queue::SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right, const QList<int> &roles) {
 
   // The playlist updates the queue positions shown for the tracks when the queue changes, that doesn't change the tracks.
@@ -139,7 +146,7 @@ void Queue::SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bo
   }
 
   // The length of the tracks can have changed.
-  if (changed) Q_EMIT ItemCountChanged(ItemCount());
+  if (changed && !timer_update_total_length_->isActive()) timer_update_total_length_->start();
 
 }
 
@@ -277,6 +284,8 @@ int Queue::ItemCount() const { return static_cast<int>(source_indexes_.length())
 quint64 Queue::GetTotalLength() const { return total_length_ns_; }
 
 void Queue::UpdateTotalLength() {
+
+  timer_update_total_length_->stop();
 
   quint64 total = 0;
 
@@ -447,6 +456,11 @@ QMimeData *Queue::mimeData(const QModelIndexList &indexes) const {
 
   return data;
 
+}
+
+// The proxy model asks the playlist by default, which doesn't accept tracks dragged from the queue.
+bool Queue::canDropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent_index) const {
+  return QAbstractItemModel::canDropMimeData(data, action, row, column, parent_index);
 }
 
 bool Queue::dropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent_index) {

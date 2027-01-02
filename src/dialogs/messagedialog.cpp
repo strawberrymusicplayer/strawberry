@@ -28,9 +28,8 @@
 #include <QPushButton>
 #include <QKeySequence>
 #include <QCheckBox>
-#include <QSettings>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/screenutils.h"
 #include "messagedialog.h"
 #include "ui_messagedialog.h"

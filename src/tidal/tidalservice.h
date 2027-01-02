@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -115,7 +115,7 @@ class TidalService : public StreamingService {
   CollectionFilter *songs_collection_filter_model() override;
 
  public Q_SLOTS:
-  void StartAuthorization(const QString &client_id);
+  void StartAuthorization();
   void AuthorizationUrlReceived(const QUrl &url);
   void GetArtists() override;
   void GetAlbums() override;

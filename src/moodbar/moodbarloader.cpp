@@ -39,13 +39,12 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
-#include <QSettings>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/standardpaths.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 
 #include "moodbarpipeline.h"
 

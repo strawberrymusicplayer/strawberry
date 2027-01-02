@@ -38,9 +38,9 @@
 #include <QJsonArray>
 #include <QScopeGuard>
 
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "network/networkaccessmanager.h"
 #include "albumcoverfetcher.h"
 #include "albumcoverfetchersearch.h"
 #include "jsoncoverprovider.h"

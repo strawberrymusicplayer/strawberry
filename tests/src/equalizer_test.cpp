@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,7 +40,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "equalizer/equalizer.h"
 #include "equalizer/equalizerslider.h"
 
@@ -499,6 +499,30 @@ TEST_F(EqualizerTest, UnsavedChangesAreKeptAfterQuitting) {
     // The preset is not changed without asking.
     EXPECT_EQ(preset_gain, PresetParams(&equalizer, u"Rock"_s).gain[0]);
   }
+
+}
+
+// Regression test: all windows are closed when quitting, which asked to save the changed preset and waited for an answer.
+// The main window saves the pending changes and hides the equalizer before the windows are closed.
+TEST_F(EqualizerTest, QuittingWithHiddenEqualizerDoesNotAsk) {
+
+  {
+    Equalizer equalizer;
+    equalizer.show();
+    SelectPreset(&equalizer, u"Rock"_s);
+    SetFirstGain(&equalizer, 77);
+    AcceptSaveDialogs();
+
+    equalizer.SavePending();
+    equalizer.hide();
+    QApplication::closeAllWindows();
+
+    EXPECT_EQ(0, save_dialog_count_);
+    EXPECT_NE(77, PresetParams(&equalizer, u"Rock"_s).gain[0]);
+  }
+
+  Equalizer equalizer;
+  EXPECT_EQ(77, equalizer.current_params().gain[0]);
 
 }
 

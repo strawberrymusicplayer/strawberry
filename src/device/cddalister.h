@@ -27,7 +27,9 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QMetaType>
+#include <QMutex>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -50,13 +52,22 @@ class CDDALister : public DeviceLister {
   bool AskForScan(const QString &id) const override;
   QString MakeFriendlyName(const QString &id) override;
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
   bool Init() override;
   bool CopyMusic() override { return false; }
 
  private:
-  QStringList devices_list_;
+  struct DriveInfo {
+    QString manufacturer;
+    QString model;
+  };
+
+  static DriveInfo ReadDriveInfo(const QString &device);
+
+ private:
+  QMutex mutex_;
+  QMap<QString, DriveInfo> drives_;
 };
 
 #endif  // CDDALISTER_H

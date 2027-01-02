@@ -39,7 +39,7 @@
 
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/collectionsettings.h"
 #include "collectionmodel.h"
 #include "savedgroupingmanager.h"

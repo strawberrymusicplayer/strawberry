@@ -29,11 +29,11 @@
 #include <QSpinBox>
 #include <QCheckBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "radiosettingspage.h"
 #include "ui_radiosettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "constants/somafmsettings.h"
 #include "constants/radiobrowsersettings.h"
 

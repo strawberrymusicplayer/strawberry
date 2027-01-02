@@ -30,7 +30,7 @@
 #include <QUrl>
 #include <QIcon>
 
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "core/logging.h"
 #include "fileviewtreemodel.h"
 #include "fileviewtreeitem.h"

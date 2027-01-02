@@ -44,7 +44,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "utilities/urlutils.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/timeconstants.h"
 
 using std::make_shared;
@@ -58,6 +58,7 @@ CDDASongLoader::CDDASongLoader(const QUrl &url, QObject *parent)
       network_(make_shared<NetworkAccessManager>()),
       musicbrainz_client_(new MusicBrainzClient(network_, this)),
 #endif
+      abort_(false),
       whatever_(false) {
 
 #ifdef HAVE_TAGFETCHER
@@ -67,8 +68,12 @@ CDDASongLoader::CDDASongLoader(const QUrl &url, QObject *parent)
 
 }
 
+// The loader is deleted in the GUI thread, so loading is aborted instead of waiting until the whole disc was read.
 CDDASongLoader::~CDDASongLoader() {
+
+  abort_ = true;
   loading_future_.waitForFinished();
+
 }
 
 QUrl CDDASongLoader::GetUrlFromTrack(int track_number) const {
@@ -81,6 +86,21 @@ QUrl CDDASongLoader::GetUrlFromTrack(int track_number) const {
 
 }
 
+#ifdef HAVE_TAGFETCHER
+
+// GStreamer only counts the audio tracks, but MusicBrainz also counts a data track before them, so the number of the track on the disc is needed to find its tags.
+// It's only in the ID of the track, for example "audiocd-track-002".
+int CDDASongLoader::DiscTrackNumber(const GstTocEntry *entry, const int track_number) {
+
+  bool ok = false;
+  const int disc_track_number = QString::fromUtf8(gst_toc_entry_get_uid(entry)).section(u'-', -1).toInt(&ok);
+
+  return ok && disc_track_number > 0 ? disc_track_number : track_number;
+
+}
+
+#endif  // HAVE_TAGFETCHER
+
 void CDDASongLoader::LoadSongs() {
 
   if (IsActive()) {
@@ -91,6 +111,32 @@ void CDDASongLoader::LoadSongs() {
 
 }
 
+// Called when the disc was removed or changed, otherwise the songs of the old disc are shown again when MusicBrainz replies.
+void CDDASongLoader::CancelLoadingTags() {
+
+#ifdef HAVE_TAGFETCHER
+  if (musicbrainz_discid_.isEmpty()) return;
+
+  musicbrainz_client_->CancelDiscIdRequest(musicbrainz_discid_);
+  musicbrainz_discid_.clear();
+  musicbrainz_songs_.clear();
+#endif  // HAVE_TAGFETCHER
+
+}
+
+// Waits up to 5 seconds for a message, in short steps, so loading can be aborted.
+GstMessage *CDDASongLoader::WaitForMessage(GstElement *pipeline, const GstMessageType msg_filter) const {
+
+  for (int i = 0; i < 50 && !abort_; ++i) {
+    GstMessage *msg = gst_bus_timed_pop_filtered(GST_ELEMENT_BUS(pipeline), GST_MSECOND * 100, msg_filter);
+    if (msg) return msg;
+  }
+
+  return nullptr;
+
+}
+
+// The source starts reading the disc when it's paused, and stops when it isn't linked, so it's linked to the sink first, otherwise no lengths or tags are read from a fast drive.
 void CDDASongLoader::LoadSongsFromCDDA() {
 
   QMutexLocker l(&mutex_load_);
@@ -108,19 +154,26 @@ void CDDASongLoader::LoadSongsFromCDDA() {
     g_object_set(cdda, "paranoia-mode", 0, nullptr);
   }
 
-  // Change the element's state to ready and paused, to be able to query it
-  if (gst_element_set_state(cdda, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+#ifdef HAVE_TAGFETCHER
+  gst_tag_register_musicbrainz_tags();
+#endif  // HAVE_TAGFETCHER
+
+  GstElement *pipeline = gst_pipeline_new("pipeline");
+  GstElement *sink = gst_element_factory_make("fakesink", nullptr);
+  gst_bin_add_many(GST_BIN(pipeline), cdda, sink, nullptr);
+  gst_element_link(cdda, sink);
+
+  // Change the pipeline's state to ready and paused, to be able to query it
+  if (gst_element_set_state(pipeline, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while setting CDDA device to ready state."));
     return;
   }
 
-  if (gst_element_set_state(cdda, GST_STATE_PAUSED) == GST_STATE_CHANGE_FAILURE) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+  if (gst_element_set_state(pipeline, GST_STATE_PAUSED) == GST_STATE_CHANGE_FAILURE) {
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while setting CDDA device to pause state."));
     return;
   }
@@ -128,27 +181,24 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   // Get number of tracks
   GstFormat format_track = gst_format_get_by_nick("track");
   if (format_track == GST_FORMAT_UNDEFINED) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("The 'track' format is not supported by GStreamer."));
     return;
   }
   GstFormat format_duration = format_track;
   gint64 total_tracks = 0;
   if (!gst_element_query_duration(cdda, format_duration, &total_tracks)) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while querying CDDA tracks."));
     return;
   }
 
   if (format_duration != format_track) {
     qLog(Error) << "Error while querying CDDA GstElement (2).";
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while querying CDDA tracks."));
     return;
   }
@@ -167,26 +217,16 @@ void CDDASongLoader::LoadSongsFromCDDA() {
 
   Q_EMIT SongsLoaded(songs.values());
 
-#ifdef HAVE_TAGFETCHER
-  gst_tag_register_musicbrainz_tags();
-#endif  // HAVE_TAGFETCHER
-
-  GstElement *pipeline = gst_pipeline_new("pipeline");
-  GstElement *sink = gst_element_factory_make("fakesink", nullptr);
-  gst_bin_add_many(GST_BIN(pipeline), cdda, sink, nullptr);
-  gst_element_link(cdda, sink);
-  gst_element_set_state(pipeline, GST_STATE_READY);
-  gst_element_set_state(pipeline, GST_STATE_PAUSED);
-
   GstMessage *msg = nullptr;
   int track_artist_tags = 0;
   int track_album_tags = 0;
   int track_title_tags = 0;
 #ifdef HAVE_TAGFETCHER
   QString musicbrainz_discid;
+  QMap<int, int> disc_track_numbers;
 #endif  // HAVE_TAGFETCHER
   GstMessageType msg_filter = static_cast<GstMessageType>(GST_MESSAGE_TOC|GST_MESSAGE_TAG);
-  while (msg_filter != 0 && (msg = gst_bus_timed_pop_filtered(GST_ELEMENT_BUS(pipeline), GST_SECOND * 5, msg_filter))) {
+  while (msg_filter != 0 && (msg = WaitForMessage(pipeline, msg_filter))) {
 
     const QScopeGuard scopeguard_msg = qScopeGuard([msg]() {
       gst_message_unref(msg);
@@ -209,6 +249,9 @@ void CDDASongLoader::LoadSongsFromCDDA() {
           if (gst_toc_entry_get_start_stop_times(entry, &start, &stop)) {
             song.set_length_nanosec(static_cast<qint64>(stop - start));
           }
+#ifdef HAVE_TAGFETCHER
+          disc_track_numbers.insert(track_number, DiscTrackNumber(entry, track_number));
+#endif
         }
       }
       msg_filter = static_cast<GstMessageType>(static_cast<int>(msg_filter) ^ GST_MESSAGE_TOC);
@@ -346,6 +389,8 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   // This will also cause cdda to be unref'd.
   gst_object_unref(pipeline);
 
+  if (abort_) return;
+
   if ((track_artist_tags >= total_tracks && track_album_tags >= total_tracks && track_title_tags >= total_tracks)) {
     qLog(Info) << "Songs loaded from CD-Text";
     Q_EMIT SongsUpdated(songs.values());
@@ -355,13 +400,19 @@ void CDDASongLoader::LoadSongsFromCDDA() {
 #ifdef HAVE_TAGFETCHER
     if (musicbrainz_discid.isEmpty()) {
       qLog(Info) << "CD is missing tags";
+      Q_EMIT SongsUpdated(songs.values());
       Q_EMIT LoadingFinished();
     }
     else {
       qLog(Info) << "MusicBrainz Disc ID:" << musicbrainz_discid;
-      Q_EMIT LoadTagsFromMusicBrainz(musicbrainz_discid, songs);
+      QMap<int, Song> songs_by_disc_track;
+      for (QMap<int, Song>::const_iterator it = songs.constBegin(); it != songs.constEnd(); ++it) {
+        songs_by_disc_track.insert(disc_track_numbers.value(it.key(), it.key()), it.value());
+      }
+      Q_EMIT LoadTagsFromMusicBrainz(musicbrainz_discid, songs_by_disc_track);
     }
 #else
+    Q_EMIT SongsUpdated(songs.values());
     Q_EMIT LoadingFinished();
 #endif  // HAVE_TAGFETCHER
   }
@@ -378,6 +429,8 @@ void CDDASongLoader::LoadTagsFromMusicBrainzSlot(const QString &musicbrainz_disc
 
 }
 
+// The songs are also updated when MusicBrainz has no tags for the disc, since they have the lengths and the CD-Text which were read from it.
+// The track number and URL of a song are kept, since GStreamer only counts the audio tracks when playing, unlike MusicBrainz.
 void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_discid, const MusicBrainzClient::ResultList &results, const QString &error) {
 
   if (musicbrainz_discid != musicbrainz_discid_) {
@@ -389,28 +442,19 @@ void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_
   musicbrainz_songs_.clear();
 
   if (!error.isEmpty()) {
+    Q_EMIT SongsUpdated(songs.values());
     Error(error);
-    return;
-  }
-
-  if (results.empty()) {
-    Q_EMIT LoadingFinished();
     return;
   }
 
   for (const MusicBrainzClient::Result &result : results) {
     if (songs.contains(result.track_)) {
       Song &song = songs[result.track_];
-      song.set_valid(true);
-      song.set_id(result.track_);
-      song.set_track(result.track_);
       song.set_artist(result.artist_);
       song.set_artistsort(result.sort_artist_);
       song.set_album(result.album_);
       song.set_title(result.title_);
-      song.set_track(result.track_);
       song.set_year(result.year_);
-      song.set_url(GetUrlFromTrack(song.track()));
       if (song.length_nanosec() <= 0) {
         song.set_length_nanosec(result.duration_msec_ * kNsecPerMsec);
       }

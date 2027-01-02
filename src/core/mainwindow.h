@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,7 +29,6 @@
 #include <QObject>
 #include <QWidget>
 #include <QMainWindow>
-#include <QSystemTrayIcon>
 #include <QSortFilterProxyModel>
 #include <QAbstractItemModel>
 #include <QPersistentModelIndex>
@@ -66,7 +65,7 @@
 
 class AboutDialog;
 class Appearance;
-class Console;
+class SqlConsoleDialog;
 class AlbumCoverManager;
 class Application;
 class ContextView;
@@ -86,7 +85,7 @@ class MimeData;
 class OrganizeDialog;
 class PlaylistListContainer;
 class QueueView;
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 #ifdef HAVE_TAGFETCHER
 class TagFetcher;
 #endif
@@ -117,7 +116,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
  public:
   explicit MainWindow(Application *app,
-                      SharedPtr<SystemTrayIcon> systemtrayicon,
+                      SharedPtr<SystemTrayIconInterface> systemtrayicon,
                       OSDBase *osd,
 #ifdef HAVE_DISCORD_RPC
                       DiscordRichPresence *discord_rich_presence,
@@ -360,14 +359,14 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   Application *app_;
   SharedPtr<Appearance> appearance_;
-  SharedPtr<SystemTrayIcon> systemtrayicon_;
+  SharedPtr<SystemTrayIconInterface> systemtrayicon_;
   OSDBase *osd_;
 #ifdef HAVE_DISCORD_RPC
   DiscordRichPresence *discord_rich_presence_;
 #endif
   Lazy<ErrorDialog> error_dialog_;
   Lazy<AboutDialog> about_dialog_;
-  Lazy<Console> console_;
+  Lazy<SqlConsoleDialog> sql_console_dialog_;
   Lazy<TagEditor> tag_editor_;
   QPointer<Playlist> tag_editor_playlist_;
   QPointer<Playlist> tag_editor_pending_playlist_;

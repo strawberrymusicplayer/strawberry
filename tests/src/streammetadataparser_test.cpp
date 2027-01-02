@@ -24,7 +24,7 @@
 #include <QString>
 #include <QUrl>
 
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "core/song.h"
 #include "engine/streammetadataparser.h"
 

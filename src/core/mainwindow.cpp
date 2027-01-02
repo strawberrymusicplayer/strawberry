@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -106,16 +106,17 @@
 #include "core/database.h"
 #include "core/filesystemmusicstorage.h"
 #include "core/deletefiles.h"
-#include "core/settings.h"
 #include "core/player.h"
 #include "core/appearance.h"
+#include "settings/settings.h"
 #include "utilities/envutils.h"
+#include "utilities/screenutils.h"
 #include "utilities/filemanagerutils.h"
 #include "utilities/styleutils.h"
 #include "engine/enginebase.h"
 #include "dialogs/errordialog.h"
 #include "dialogs/aboutdialog.h"
-#include "dialogs/console.h"
+#include "dialogs/sqlconsoledialog.h"
 #include "dialogs/addstreamdialog.h"
 #include "dialogs/deleteconfirmationdialog.h"
 #include "dialogs/messagedialog.h"
@@ -243,11 +244,10 @@
 
 #ifdef Q_OS_MACOS
 #  include "core/mac_startup.h"
-#  include "systemtrayicon/macsystemtrayicon.h"
 #  include "utilities/macosutils.h"
-#else
-#  include "systemtrayicon/qtsystemtrayicon.h"
 #endif
+
+#include "systemtrayicon/systemtrayiconinterface.h"
 
 #ifdef HAVE_SPARKLE
 #  include "core/sparkleupdater.h"
@@ -273,7 +273,7 @@ const int kTrackPositionUpdateTimeMs = 1000;
 }  // namespace
 
 MainWindow::MainWindow(Application *app,
-                       SharedPtr<SystemTrayIcon> systemtrayicon, OSDBase *osd,
+                       SharedPtr<SystemTrayIconInterface> systemtrayicon, OSDBase *osd,
 #ifdef HAVE_DISCORD_RPC
                        DiscordRichPresence *discord_rich_presence,
 #endif
@@ -295,10 +295,10 @@ MainWindow::MainWindow(Application *app,
 #ifdef HAVE_DISCORD_RPC
       discord_rich_presence_(discord_rich_presence),
 #endif
-      console_([app, this]() {
-        Console *console = new Console(app->database());
-        QObject::connect(console, &Console::Error, this, &MainWindow::ShowErrorDialog);
-        return console;
+      sql_console_dialog_([app, this]() {
+        SqlConsoleDialog *sql_console_dialog = new SqlConsoleDialog(app->database());
+        QObject::connect(sql_console_dialog, &SqlConsoleDialog::Error, this, &MainWindow::ShowErrorDialog);
+        return sql_console_dialog;
       }),
       tag_editor_(std::bind(&MainWindow::CreateTagEditor, this)),
       lyrics_editor_(std::bind(&MainWindow::CreateLyricsEditor, this)),
@@ -842,8 +842,8 @@ MainWindow::MainWindow(Application *app,
 #endif
   // Tray icon
   systemtrayicon_->SetupMenu(ui_->action_previous_track, ui_->action_play_pause, ui_->action_stop, ui_->action_stop_after_this_track, ui_->action_next_track, ui_->action_mute, ui_->action_love, ui_->action_quit);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::PlayPause, &*app_->player(), &Player::PlayPauseHelper);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::ShowHide, this, &MainWindow::ToggleShowHide);
+  QObject::connect(&*systemtrayicon_, &SystemTrayIconInterface::PlayPause, &*app_->player(), &Player::PlayPauseHelper);
+  QObject::connect(&*systemtrayicon_, &SystemTrayIconInterface::ShowHide, this, &MainWindow::ToggleShowHide);
 
   // Windows 7 thumbbar buttons
 #ifdef Q_OS_WIN32
@@ -1452,6 +1452,9 @@ void MainWindow::Exit() {
     settings_dialog_->Exit();
   }
 
+  // Closing the equalizer asks to save a changed preset, which would stop the shutdown until it is answered. The current values are saved already.
+  equalizer_->hide();
+
   if (exit_count_ > 1) {
     // Asked to quit again. Never quit the event loop directly here: exec() would return with the subsystems still running in their own threads, and Application's destructor would then delete them from this thread.
     if (exit_started_) {
@@ -1898,10 +1901,17 @@ void MainWindow::closeEvent(QCloseEvent *e) {
 
 }
 
+// An error dialog shown while another application was active is minimized, it is restored when the main window is activated.
+// It is only restored if it is minimized, otherwise the main window couldn't be used while the error dialog is open.
 void MainWindow::changeEvent(QEvent *e) {
 
-  if (e->type() == QEvent::Show || e->type() == QEvent::WindowStateChange || e->type() == QEvent::WindowActivate) {
+  if (e->type() == QEvent::WindowStateChange) {
     CheckShowErrorDialog();
+  }
+  else if (e->type() == QEvent::ActivationChange) {
+    if (isActiveWindow() && error_dialog_ && error_dialog_->isMinimized()) {
+      QMetaObject::invokeMethod(this, &MainWindow::CheckShowErrorDialog, Qt::QueuedConnection);
+    }
   }
   else if (e->type() == QEvent::PaletteChange) {
     // The sidebar colors are derived from the highlight color, recalculate them when the palette changes.
@@ -2492,8 +2502,7 @@ void MainWindow::EditTracks() {
   else {
     tag_editor_pending_playlist_ = app_->playlist_manager()->current();
   }
-  tag_editor_->show();
-  tag_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -2516,8 +2525,7 @@ void MainWindow::EditLyrics() {
   else {
     lyrics_editor_pending_playlist_ = app_->playlist_manager()->current();
   }
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
@@ -2543,8 +2551,7 @@ void MainWindow::EditSongLyrics(const Song &song) {
   else {
     lyrics_editor_pending_playlist_ = playlist;
   }
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
@@ -2778,8 +2785,7 @@ void MainWindow::AddCDTracks() {
 }
 
 void MainWindow::AddStream() {
-  add_stream_dialog_->show();
-  add_stream_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*add_stream_dialog_);
 }
 
 void MainWindow::AddStreamAccepted() {
@@ -3151,8 +3157,7 @@ void MainWindow::CopyFilesToCollection(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3165,8 +3170,7 @@ void MainWindow::MoveFilesToCollection(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetCopy(false);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3179,8 +3183,7 @@ void MainWindow::CopyFilesToDevice(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->device_manager()->connected_devices_model(), true);
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3206,8 +3209,7 @@ void MainWindow::EditFileTags(const QList<QUrl> &urls) {
   else {
     tag_editor_pending_playlist_.clear();
   }
-  tag_editor_->show();
-  tag_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -3237,8 +3239,7 @@ void MainWindow::PlaylistOrganizeSelected(const bool copy) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetSongs(songs);
   organize_dialog_->SetCopy(copy);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*organize_dialog_);
 
 }
 
@@ -3334,8 +3335,7 @@ void MainWindow::PlaylistCopyToDevice() {
   organize_dialog_->SetDestinationModel(app_->device_manager()->connected_devices_model(), true);
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetSongs(songs)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3374,17 +3374,11 @@ void MainWindow::CollectionFilterModeChanged(const CollectionFilterOptions::Filt
 }
 
 void MainWindow::ShowCoverManager() {
-
-  cover_manager_->show();
-  cover_manager_->raise();
-
+  Utilities::ShowAndActivateWindow(&*cover_manager_);
 }
 
 void MainWindow::ShowEqualizer() {
-
-  equalizer_->show();
-  equalizer_->raise();
-
+  Utilities::ShowAndActivateWindow(&*equalizer_);
 }
 
 SettingsDialog *MainWindow::CreateSettingsDialog() {
@@ -3416,10 +3410,7 @@ SettingsDialog *MainWindow::CreateSettingsDialog() {
 }
 
 void MainWindow::OpenSettingsDialog() {
-
-  settings_dialog_->show();
-  settings_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*settings_dialog_);
 }
 
 TagEditor *MainWindow::CreateTagEditor() {
@@ -3451,17 +3442,11 @@ LyricsEditor *MainWindow::CreateLyricsEditor() {
 }
 
 void MainWindow::ShowAboutDialog() {
-
-  about_dialog_->show();
-  about_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*about_dialog_);
 }
 
 void MainWindow::ShowTranscodeDialog() {
-
-  transcode_dialog_->show();
-  transcode_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*transcode_dialog_);
 }
 
 void MainWindow::ShowErrorDialog(const QString &message) {
@@ -3563,8 +3548,7 @@ void MainWindow::AutoCompleteTags() {
 
   // The dialog is accepted when it's done saving the tags of the songs it was opened for, which are reloaded then.
   if (track_selection_dialog_ && track_selection_dialog_->saving()) {
-    track_selection_dialog_->raise();
-    track_selection_dialog_->activateWindow();
+    Utilities::ShowAndActivateWindow(&*track_selection_dialog_);
     return;
   }
 
@@ -3593,8 +3577,7 @@ void MainWindow::AutoCompleteTags() {
   // Start fetching tags for the songs
   track_selection_dialog_->Init(songs);
   tag_fetcher_->StartFetch(songs);
-  track_selection_dialog_->show();
-  track_selection_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*track_selection_dialog_);
 
 #endif
 
@@ -3646,10 +3629,7 @@ void MainWindow::HandleNotificationPreview(const OSDSettings::Type type, const Q
 }
 
 void MainWindow::ShowConsole() {
-
-  console_->show();
-  console_->raise();
-
+  Utilities::ShowAndActivateWindow(&*sql_console_dialog_);
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *e) {
@@ -3844,7 +3824,7 @@ void MainWindow::PlaylistDelete() {
   }
   if (selected_songs.isEmpty()) return;
 
-  if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
+  if (DeleteConfirmationDialog::warning(files, this) != QDialogButtonBox::Yes) return;
 
   // The confirmed rows which still exist are removed, the song playing can have changed while the confirmation was shown.
   // The rows are only removed if the playlist is still the current playlist, they are removed from the view.

@@ -23,7 +23,6 @@
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QComboBox>
-#include <QSettings>
 #include <QFileDialog>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -32,7 +31,7 @@
 #include "saveplaylistsdialog.h"
 #include "ui_saveplaylistsdialog.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 
 SavePlaylistsDialog::SavePlaylistsDialog(const QStringList &types, const QString &default_extension, QWidget *parent) : QDialog(parent), ui_(new Ui_SavePlaylistsDialog) {

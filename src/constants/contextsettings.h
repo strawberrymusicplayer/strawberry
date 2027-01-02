@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -34,7 +34,6 @@ constexpr char kTechnicalData[] = "technical_data_enable";
 constexpr char kSongLyrics[] = "song_lyrics_enable";
 constexpr char kSyncedLyrics[] = "synced_lyrics_enable";
 constexpr char kSyncedLyricsClickToSeek[] = "synced_lyrics_click_to_seek";
-constexpr char kSearchCover[] = "search_cover_enable";
 constexpr char kSearchLyrics[] = "search_lyrics_enable";
 
 constexpr char kFontHeadline[] = "font_headline";

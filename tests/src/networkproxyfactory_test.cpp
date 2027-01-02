@@ -30,7 +30,7 @@
 #include <QNetworkProxy>
 
 #include "includes/scoped_ptr.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 #include "environmentvariablerestorer.h"
 
 using namespace Qt::Literals::StringLiterals;

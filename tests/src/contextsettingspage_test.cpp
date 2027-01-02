@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,12 +21,15 @@
 
 #include "gtest_include.h"
 
+#include <QList>
+#include <QMap>
 #include <QString>
 #include <QVariant>
 #include <QCheckBox>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/contextsettings.h"
+#include "constants/mainwindowsettings.h"
 #include "settings/contextsettingspage.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -38,17 +41,50 @@ class ContextSettingsPageTest : public ::testing::Test {
   void SetUp() override {
     Settings s;
     s.remove(QLatin1String(ContextSettings::kSettingsGroup));
+    s.remove(QLatin1String(MainWindowSettings::kSettingsGroup));
   }
 
   void TearDown() override {
     Settings s;
     s.remove(QLatin1String(ContextSettings::kSettingsGroup));
+    s.remove(QLatin1String(MainWindowSettings::kSettingsGroup));
   }
 
   static QVariant SavedClickToSeek() {
     Settings s;
     s.beginGroup(ContextSettings::kSettingsGroup);
     return s.value(ContextSettings::kSyncedLyricsClickToSeek);
+  }
+
+  static QMap<QString, bool> DefaultCheckBoxStates() {
+    return QMap<QString, bool>{
+      {u"checkbox_album"_s, ContextSettings::kDefaultAlbum},
+      {u"checkbox_technical_data"_s, ContextSettings::kDefaultTechnicalData},
+      {u"checkbox_song_lyrics"_s, ContextSettings::kDefaultSongLyrics},
+      {u"checkbox_synced_lyrics"_s, ContextSettings::kDefaultSyncedLyrics},
+      {u"checkbox_synced_lyrics_click_to_seek"_s, ContextSettings::kDefaultSyncedLyricsClickToSeek},
+      {u"checkbox_search_cover"_s, MainWindowSettings::kDefaultSearchForCoverAuto},
+      {u"checkbox_search_lyrics"_s, ContextSettings::kDefaultSearchLyrics},
+      {u"checkbox_synced_lyrics_bold"_s, ContextSettings::kDefaultSyncedLyricsBold},
+      {u"checkbox_synced_lyrics_italic"_s, ContextSettings::kDefaultSyncedLyricsItalic},
+      {u"checkbox_synced_lyrics_system_color"_s, ContextSettings::kDefaultSyncedLyricsSystemColor},
+    };
+  }
+
+  static QMap<QString, bool> CheckBoxStates(const ContextSettingsPage &page) {
+    QMap<QString, bool> states;
+    const QList<QCheckBox*> checkboxes = page.findChildren<QCheckBox*>();
+    for (const QCheckBox *checkbox : checkboxes) {
+      states.insert(checkbox->objectName(), checkbox->isChecked());
+    }
+    return states;
+  }
+
+  static void ToggleCheckBoxes(const ContextSettingsPage &page) {
+    const QList<QCheckBox*> checkboxes = page.findChildren<QCheckBox*>();
+    for (QCheckBox *checkbox : checkboxes) {
+      checkbox->toggle();
+    }
   }
 
   static QCheckBox *CheckBox(ContextSettingsPage *page, const QString &name) { return page->findChild<QCheckBox*>(name); }
@@ -94,6 +130,43 @@ TEST_F(ContextSettingsPageTest, ClickToSeekIsDisabledWithoutSyncedLyrics) {
   checkbox_synced_lyrics->setChecked(true);
   checkbox_song_lyrics->setChecked(false);
   EXPECT_FALSE(checkbox_click_to_seek->isEnabled());
+
+}
+
+// Regression test: the default of a check box was its current state, so options which were not saved yet kept the state from before the dialog was cancelled, and were saved with it when another option was changed.
+TEST_F(ContextSettingsPageTest, CancelledCheckBoxesAreResetToDefaults) {
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  EXPECT_EQ(DefaultCheckBoxStates(), CheckBoxStates(page));
+
+  ToggleCheckBoxes(page);
+  page.Reject();
+  page.Load();
+  EXPECT_EQ(DefaultCheckBoxStates(), CheckBoxStates(page));
+
+}
+
+// All check boxes are saved and loaded, and shown as they were saved after they were changed and cancelled.
+TEST_F(ContextSettingsPageTest, SavedCheckBoxesAreKeptAfterCancel) {
+
+  QMap<QString, bool> states;
+  {
+    ContextSettingsPage page(nullptr);
+    page.Load();
+    ToggleCheckBoxes(page);
+    states = CheckBoxStates(page);
+    page.Apply();
+  }
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  EXPECT_EQ(states, CheckBoxStates(page));
+
+  ToggleCheckBoxes(page);
+  page.Reject();
+  page.Load();
+  EXPECT_EQ(states, CheckBoxStates(page));
 
 }
 

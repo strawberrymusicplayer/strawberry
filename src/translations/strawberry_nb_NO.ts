@@ -1469,17 +1469,6 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsoll</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Kjør</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,8 +3113,8 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
       <translation type="unfinished">Use KGlobalAccel shortcuts when available</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
-      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</translation>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
   <context>
@@ -3566,8 +3555,8 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
       <translation>&amp;Behandling av plateomslag</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsoll</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-k&amp;onsoll</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Er du sikker?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation type="unfinished">Pause</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Spill</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Er du sikker?</translation>
       <translation>Flytt nedover</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Opp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Flytt oppover</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Ned</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Er du sikker?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsoll</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Kjør</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Er du sikker?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation type="unfinished">Pause</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Spill</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

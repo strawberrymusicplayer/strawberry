@@ -31,7 +31,7 @@
 #include <QRadioButton>
 #include <QTreeWidget>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/globalshortcutssettings.h"
 #include "globalshortcuts/globalshortcutsmanager.h"
 #include "settings/globalshortcutssettingspage.h"

@@ -29,8 +29,8 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/song.h"
+#include "network/networkaccessmanager.h"
 #include "albumcoverfetcher.h"
 #include "albumcoverfetchersearch.h"
 

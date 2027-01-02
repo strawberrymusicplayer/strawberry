@@ -71,6 +71,7 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   bool Init() override;
   void ConnectAsync() override;
   void Close() override;
+  bool SongsAreLocalFiles() const override { return true; }
   bool IsLoading() override { return loader_; }
   QObject *Loader() { return loader_; }
 
@@ -96,6 +97,7 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   void AddTrackToModel(Itdb_Track *track, const QString &prefix);
   Itdb_Track *FindTrackInITunesDb(const QString &path, const QString &relative_to = QString()) const;
   void RemoveTrackFromITunesDb(Itdb_Track *track);
+  void RemoveCopiedTracks();
   virtual void WaitForDatabase();
 
  private:

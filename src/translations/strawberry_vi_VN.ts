@@ -1469,17 +1469,6 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Bảng điều khiển</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Chạy</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
       <translation>Sử dụng phím tắt KGlobalAccel khi khả dụng</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Không khuyến nghị sử dụng phím tắt X11 và có thể khiến bàn phím không phản hồi! Phím tắt thường nên được sử dụng qua MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
       <translation>Trình quản lý &amp;Ảnh bìa</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Bảng điều &amp;khiển</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>Bảng điều &amp;khiển SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6076,6 +6065,17 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Tạm dừng</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Phát</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6095,16 +6095,8 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
       <translation>Di chuyển xuống</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Di chuyển lên</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7112,6 +7104,17 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Bảng điều khiển</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Chạy</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7398,14 +7401,10 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Tạm dừng</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Phát</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

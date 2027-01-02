@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Κονσόλα</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Εκτέλεση</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ If there are no matches then it will use the largest image in the directory.</so
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>on </translation>
+      <source>on %1</source>
+      <translation>on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Χρήση συντομεύσεων KGlobalAccel όταν είναι διαθέσιμες</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Η χρήση συντομεύσεων X11 δεν συνιστάται και μπορεί να προκαλέσει ανανταπόκριση στο πληκτρολόγιο! Συνήθως οι συντομεύσεις θα πρέπει να χρησιμοποιηθούν μέσω του MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>&amp;Διαχειριστής Εξωφύλλων</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Κ&amp;ονσόλα</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>Κ&amp;ονσόλα SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Παύση</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Έναρξη</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Are you sure you want to continue?</source>
       <translation>Μετακίνηση κάτω</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Μετακίνηση πάνω</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Κονσόλα</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Εκτέλεση</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Παύση</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Έναρξη</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

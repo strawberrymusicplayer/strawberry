@@ -53,7 +53,6 @@
 #include <QPixmapCache>
 #include <QGuiApplication>
 #include <QNetworkDiskCache>
-#include <QSettings>
 #include <QTimer>
 
 #include "includes/scoped_ptr.h"
@@ -63,9 +62,9 @@
 #include "core/standardpaths.h"
 #include "core/database.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "core/songmimedata.h"
 #include "core/scopedflag.h"
+#include "settings/settings.h"
 #include "collectionquery.h"
 #include "collectionbackend.h"
 #include "collectiondirectorymodel.h"

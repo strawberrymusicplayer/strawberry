@@ -1469,17 +1469,6 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Lancer</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>actif </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
       <translation>Utilisez les raccourcis de KDE (KGlobalAccel) lorsqu'ils sont disponibles</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>L'utilisation des raccourcis X11 n'est pas recommandée et peut entraîner une absence de réponse du clavier ! Les raccourcis doivent généralement être utilisés via MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
       <translation>Gestionnaire de po&amp;chettes</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>C&amp;onsole SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pause</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Lecture</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Are you sure you want to continue?</source>
       <translation>Déplacer vers le bas</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Haut</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Déplacer vers le haut</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Bas</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Lancer</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Pause</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Lecture</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

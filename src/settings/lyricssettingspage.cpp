@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,7 +28,6 @@
 #include <QString>
 #include <QStringList>
 #include <QPalette>
-#include <QSettings>
 #include <QGroupBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -38,12 +37,12 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "lyricssettingspage.h"
 #include "ui_lyricssettingspage.h"
 #include "constants/lyricssettings.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "lyrics/lyricsproviders.h"
 #include "lyrics/lyricsprovider.h"
 #include "widgets/loginstatewidget.h"
@@ -83,7 +82,7 @@ LyricsSettingsPage::LyricsSettingsPage(SettingsDialog *dialog, const SharedPtr<L
   DisableAuthentication();
   ui_->groupbox_api_credentials->setVisible(false);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
 }
 
@@ -135,10 +134,7 @@ void LyricsSettingsPage::Save() {
 
 void LyricsSettingsPage::CurrentItemChanged(QListWidgetItem *item_current, QListWidgetItem *item_previous) {
 
-  if (item_previous) {
-    LyricsProvider *provider = lyrics_providers_->ProviderByName(item_previous->text());
-    if (provider && provider->authentication_required()) DisconnectAuthentication(provider);
-  }
+  Q_UNUSED(item_previous)
 
   if (item_current) {
     const int row = ui_->providers->row(item_current);
@@ -306,6 +302,7 @@ void LyricsSettingsPage::SaveCredentialsUi(LyricsProvider *provider, const Crede
 
 }
 
+// The credentials are not in the fields yet when Init() stores the values to compare with, so changing them back to those values, for example by clearing them, must also be saved.
 void LyricsSettingsPage::CredentialsUiChanged() {
 
   if (current_credentials_provider_.isEmpty()) return;
@@ -317,8 +314,11 @@ void LyricsSettingsPage::CredentialsUiChanged() {
 
   credential_drafts_.insert(current_credentials_provider_, credentials_draft);
 
+  set_changed();
+
 }
 
+// The login can end after selecting another provider, so the signals are connected until it does, and only disconnected here in case the previous login never ended.
 void LyricsSettingsPage::AuthenticateClicked() {
 
   if (!ui_->providers->currentItem()) return;
@@ -335,6 +335,7 @@ void LyricsSettingsPage::AuthenticateClicked() {
 
   ui_->button_authenticate->setEnabled(false);
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoginInProgress);
+  DisconnectAuthentication(provider);
   QObject::connect(provider, &LyricsProvider::AuthenticationFailure, this, &LyricsSettingsPage::AuthenticationFailure);
   QObject::connect(provider, &LyricsProvider::AuthenticationSuccess, this, &LyricsSettingsPage::AuthenticationSuccess);
   provider->Authenticate();
@@ -359,7 +360,7 @@ void LyricsSettingsPage::AuthenticationSuccess() {
   if (!provider) return;
   DisconnectAuthentication(provider);
 
-  if (!isVisible() || !ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
+  if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
   ui_->button_authenticate->setEnabled(true);
@@ -372,9 +373,9 @@ void LyricsSettingsPage::AuthenticationFailure(const QString &error) {
   if (!provider) return;
   DisconnectAuthentication(provider);
 
-  if (!isVisible() || !ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
+  if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
-  QMessageBox::warning(this, tr("Authentication failed"), error);
+  if (isVisible()) QMessageBox::warning(this, tr("Authentication failed"), error);
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
   ui_->button_authenticate->setEnabled(true);

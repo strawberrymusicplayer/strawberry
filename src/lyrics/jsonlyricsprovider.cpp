@@ -27,7 +27,7 @@
 #include <QJsonObject>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "jsonlyricsprovider.h"
 
 using namespace Qt::Literals::StringLiterals;

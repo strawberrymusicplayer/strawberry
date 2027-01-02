@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,14 +38,14 @@
 #include <QMenu>
 #include <QAction>
 #include <QMessageBox>
-#include <QSettings>
 
 #include "core/iconloader.h"
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
 #include "core/deletefiles.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/filemanagerutils.h"
+#include "utilities/screenutils.h"
 #include "collectionmanager.h"
 #include "collectionbackend.h"
 #include "collectiondirectorymodel.h"
@@ -324,7 +324,7 @@ void CollectionView::EditTracks() {
   }
   const SongList songs = GetSelectedSongs();
   tag_editor_->SetSongs(songs);
-  tag_editor_->show();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -336,8 +336,7 @@ void CollectionView::EditLyrics() {
   }
   const SongList songs = GetSelectedSongs();
   lyrics_editor_->SetSongs(songs);
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
@@ -400,7 +399,7 @@ void CollectionView::Delete() {
     }
   }
   if (songs.isEmpty()) return;
-  if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
+  if (DeleteConfirmationDialog::warning(files, this) != QDialogButtonBox::Yes) return;
 
   // Deleting only uses the paths of the files, not the collection directory, the storage of a collection directory can be gone when the dialog was answered, like when it was the only one and it was removed.
   SharedPtr<MusicStorage> storage = make_shared<FilesystemMusicStorage>(backend_->source(), u"/"_s);

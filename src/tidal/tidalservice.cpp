@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -30,13 +30,13 @@
 #include "includes/shared_ptr.h"
 #include "utilities/credentialsutils.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/database.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
-#include "core/networkaccessmanager.h"
 #include "core/urlhandlers.h"
-#include "core/oauthenticator.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
+#include "network/oauthenticator.h"
 #include "constants/tidalsettings.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
@@ -309,11 +309,8 @@ void TidalService::ReloadSettings() {
 
 }
 
-void TidalService::StartAuthorization(const QString &client_id) {
-
-  oauth_->set_client_id(client_id);
+void TidalService::StartAuthorization() {
   oauth_->Authenticate();
-
 }
 
 void TidalService::OAuthFinished(const bool success, const QString &error, const bool invalid_grant) {

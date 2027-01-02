@@ -25,7 +25,6 @@
 #include <QDialog>
 #include <QVariant>
 #include <QString>
-#include <QSettings>
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QRadioButton>
@@ -33,7 +32,7 @@
 #include "albumcoverexport.h"
 #include "ui_albumcoverexport.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/albumcoverexportsettings.h"
 
 using namespace Qt::Literals::StringLiterals;

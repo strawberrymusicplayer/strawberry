@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,8 @@
 
 #include "config.h"
 
+#include <memory>
+
 #include "gtest_include.h"
 
 #include <QApplication>
@@ -29,12 +31,9 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
-#include <QVariant>
-#include <QFile>
-#include <QTemporaryDir>
-#include <QProcess>
-#include <QProcessEnvironment>
+#include <QImage>
 #include <QStandardPaths>
+#include <QVariant>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusVirtualObject>
@@ -42,19 +41,17 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
+#include "systemtrayicon/qtsystemtrayicon.h"
 #include "osd/osddbus.h"
 #include "osd/osdpretty.h"
+
+#include "privatesessionbus.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-
-// Set in the process which runs the test on the private session bus.
-constexpr char kPrivateSessionBusVariable[] = "STRAWBERRY_TEST_PRIVATE_SESSION_BUS";
-// The session bus of the process which started the process on the private session bus.
-constexpr char kParentSessionBusAddressVariable[] = "STRAWBERRY_TEST_PARENT_SESSION_BUS_ADDRESS";
 
 constexpr char kNotificationsService[] = "org.freedesktop.Notifications";
 constexpr char kNotificationsPath[] = "/org/freedesktop/Notifications";
@@ -67,6 +64,8 @@ class FakeNotifications : public QDBusVirtualObject {
   uint last_id = 0;
   QStringList capabilities = QStringList() << u"body"_s << u"body-markup"_s;
   int capabilities_requests = 0;
+  // The error which is sent for each notification, when it's not empty.
+  QString notify_error;
 
   QString introspect(const QString &path) const override {
 
@@ -83,6 +82,9 @@ class FakeNotifications : public QDBusVirtualObject {
     else if (message.member() == "GetCapabilities"_L1) {
       ++capabilities_requests;
       connection.send(message.createReply(QVariant(capabilities)));
+    }
+    else if (message.member() == "Notify"_L1 && !notify_error.isEmpty()) {
+      connection.send(message.createErrorReply(notify_error, u"The notification can't be shown"_s));
     }
     else if (message.member() == "Notify"_L1) {
       const uint replaces_id = message.arguments().value(1).toUInt();
@@ -134,66 +136,6 @@ class OSDDBusTest : public ::testing::Test {
     s.remove(QLatin1String(OSDSettings::kSettingsGroup));
 
   }
-
-  // The variables can also be inherited from the environment, so the session bus also has to be another session bus than the one of the process which runs the test on the private session bus.
-  static bool OnPrivateSessionBus() {
-
-    if (qEnvironmentVariable(kPrivateSessionBusVariable) != "1"_L1 || !qEnvironmentVariableIsSet(kParentSessionBusAddressVariable)) return false;
-    const QString session_bus_address = qEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
-    return !session_bus_address.isEmpty() && session_bus_address != qEnvironmentVariable(kParentSessionBusAddressVariable);
-
-  }
-
-  // The tests register a fake notification server, so they are never run on the session bus of the desktop.
-  // The test is run again in a new process with a private session bus instead, which has no services which can be started by D-Bus activation, so no notification server of the desktop is started on it.
-  static void RunOnPrivateSessionBus() {
-
-    const QString dbus_run_session = QStandardPaths::findExecutable(u"dbus-run-session"_s);
-    if (dbus_run_session.isEmpty()) {
-      GTEST_SKIP() << "dbus-run-session is needed to run the test on a private session bus.";
-    }
-
-    QTemporaryDir temporary_dir;
-    ASSERT_TRUE(temporary_dir.isValid());
-    QFile config_file(temporary_dir.filePath(u"session.conf"_s));
-    ASSERT_TRUE(config_file.open(QIODevice::WriteOnly));
-    // The socket is created in /tmp, like with the default configuration, since the path of a socket can't be long.
-    config_file.write(QStringLiteral(
-      "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n"
-      "<busconfig>\n"
-      "  <type>session</type>\n"
-      "  <listen>unix:tmpdir=/tmp</listen>\n"
-      "  <auth>EXTERNAL</auth>\n"
-      "  <policy context=\"default\">\n"
-      "    <allow send_destination=\"*\" eavesdrop=\"true\"/>\n"
-      "    <allow eavesdrop=\"true\"/>\n"
-      "    <allow own=\"*\"/>\n"
-      "  </policy>\n"
-      "</busconfig>\n").toUtf8());
-    config_file.close();
-
-    const ::testing::TestInfo *test_info = ::testing::UnitTest::GetInstance()->current_test_info();
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QLatin1String(kPrivateSessionBusVariable), u"1"_s);
-    environment.insert(QLatin1String(kParentSessionBusAddressVariable), qEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"));
-    // The test is already selected for this shard, in the child process it's the only test, which would not run in another shard than the first.
-    environment.remove(u"GTEST_TOTAL_SHARDS"_s);
-    environment.remove(u"GTEST_SHARD_INDEX"_s);
-    environment.remove(u"GTEST_REPEAT"_s);
-    // The platform is also used in the child process, like when it was given with -platform.
-    if (!QGuiApplication::platformName().isEmpty()) {
-      environment.insert(u"QT_QPA_PLATFORM"_s, QGuiApplication::platformName());
-    }
-    QProcess process;
-    process.setProcessEnvironment(environment);
-    process.setProcessChannelMode(QProcess::MergedChannels);
-    process.start(dbus_run_session, QStringList() << u"--config-file=%1"_s.arg(config_file.fileName()) << u"--"_s << QCoreApplication::applicationFilePath() << u"--gtest_filter=%1.%2"_s.arg(QString::fromUtf8(test_info->test_suite_name()), QString::fromUtf8(test_info->name())));
-    ASSERT_TRUE(process.waitForFinished(60000));
-    const QByteArray output = process.readAll();
-    EXPECT_EQ(QProcess::NormalExit, process.exitStatus()) << output.toStdString();
-    EXPECT_EQ(0, process.exitCode()) << output.toStdString();
-
-  }
 };
 
 // Regression test: native notifications were always supported, so without a notification server every notification was lost.
@@ -208,7 +150,7 @@ TEST_F(OSDDBusTest, FallsBackWithoutNotificationServer) {
   QDBusConnection session_bus = QDBusConnection::sessionBus();
   ASSERT_TRUE(session_bus.isConnected());
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
 
@@ -235,6 +177,165 @@ TEST_F(OSDDBusTest, FallsBackWithoutNotificationServer) {
 
 }
 
+// Regression test: only an unknown service was taken for a missing notification server, so when the notification server could not be started, every notification was lost.
+TEST_F(OSDDBusTest, FallsBackWhenNotificationServerCantBeStarted) {
+
+  if (!OnPrivateSessionBus()) {
+    const QString false_program = QStandardPaths::findExecutable(u"false"_s);
+    if (false_program.isEmpty()) GTEST_SKIP() << "Needs a program which fails to start the notification server with.";
+    RunOnPrivateSessionBus("[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=" + false_program.toUtf8() + "\n");
+    return;
+  }
+
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.SupportsNativeNotifications(); }));
+
+  osd.VolumeChanged(50);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+}
+
+// Regression test: without a session bus the calls to the notification server are never finished, so every notification was lost.
+TEST_F(OSDDBusTest, FallsBackWithoutSessionBus) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  // The session bus is connected when it's used the first time.
+  qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/strawberry-test-bus");
+  if (QDBusConnection::sessionBus().isConnected()) GTEST_SKIP() << "The session bus is already connected.";
+
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+  EXPECT_FALSE(osd.SupportsNativeNotifications());
+
+  osd.VolumeChanged(50);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+}
+
+// Regression test: tray popups were always supported, so without a system tray, or when the tray icon was hidden, every notification was lost.
+TEST_F(OSDDBusTest, FallsBackFromTrayPopupsWithoutVisibleTrayIcon) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  Settings s;
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::TrayPopup));
+  s.endGroup();
+  s.sync();
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  // The icon is not shown.
+  const SharedPtr<SystemTrayIconInterface> tray_icon = std::make_shared<QtSystemTrayIcon>();
+  OSDDBus osd(tray_icon);
+  osd.ReloadSettings();
+  EXPECT_FALSE(osd.SupportsTrayPopups());
+
+  osd.VolumeChanged(50);
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Volume 50%"_s, fake_notifications.bodies);
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+// The type of notification is used again when it's supported later, like when the system tray is started after Strawberry, without reloading the settings.
+TEST_F(OSDDBusTest, TypeIsUsedWhenItsSupportedLater) {
+
+  class LaterSupportedOSD : public OSDBase {
+   public:
+    LaterSupportedOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
+    bool SupportsNativeNotifications() const override { return supported_; }
+    bool SupportsOSDPretty() const override { return true; }
+    bool supported_ = false;
+    QString message_;
+
+   private:
+    void ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) override {
+      Q_UNUSED(summary)
+      Q_UNUSED(icon)
+      Q_UNUSED(image)
+      message_ = message;
+    }
+  };
+
+  LaterSupportedOSD osd;
+  osd.ReloadSettings();
+  osd.VolumeChanged(50);
+  EXPECT_TRUE(osd.message_.isEmpty());
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+  osd.supported_ = true;
+  osd.VolumeChanged(60);
+  EXPECT_EQ(u"Volume 60%"_s, osd.message_);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+  osd.supported_ = false;
+  osd.VolumeChanged(70);
+  EXPECT_EQ(u"Volume 60%"_s, osd.message_);
+  EXPECT_EQ(u"Volume 70%"_s, PrettyOSDMessage());
+
+}
+
+// After an error, native notifications are still supported while the notification server is running, but not when it's gone.
+TEST_F(OSDDBusTest, FallsBackAfterErrorOnlyWhenNotificationServerIsGone) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+
+  fake_notifications.notify_error = u"org.freedesktop.DBus.Error.NoReply"_s;
+  osd.VolumeChanged(50);
+  QTest::qWait(200);
+  EXPECT_TRUE(osd.SupportsNativeNotifications());
+
+  fake_notifications.notify_error.clear();
+  osd.VolumeChanged(60);
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Volume 60%"_s, fake_notifications.bodies);
+  EXPECT_TRUE(osd.SupportsNativeNotifications());
+  QTest::qWait(100);
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  osd.VolumeChanged(70);
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.SupportsNativeNotifications(); }));
+
+  osd.VolumeChanged(80);
+  EXPECT_EQ(u"Volume 80%"_s, PrettyOSDMessage());
+
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
 // With a notification server, native notifications are supported.
 TEST_F(OSDDBusTest, NativeWithNotificationServer) {
 
@@ -250,7 +351,7 @@ TEST_F(OSDDBusTest, NativeWithNotificationServer) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   osd.VolumeChanged(50);
@@ -278,7 +379,7 @@ TEST_F(OSDDBusTest, NotificationsWhileSendingReplaceNotification) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   // The volume changes faster than the notification server replies, like when dragging the volume slider.
@@ -322,7 +423,7 @@ TEST_F(OSDDBusTest, MessageIsPlainTextWithoutBodyMarkup) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.NativeNotificationsSupportMarkup(); }));
 
@@ -354,7 +455,7 @@ TEST_F(OSDDBusTest, MessageIsEscapedWithBodyMarkup) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return fake_notifications.capabilities_requests > 0; }));
   // The reply is received by the OSD after the fake notification server sent it.

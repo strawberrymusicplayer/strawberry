@@ -38,7 +38,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/urlutils.h"
 #include "qobuzservice.h"
 #include "qobuzbaserequest.h"

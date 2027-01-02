@@ -38,7 +38,7 @@
 #include <QRect>
 #include <QSize>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "expliciticon.h"
 

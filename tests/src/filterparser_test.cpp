@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,8 +19,11 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include "gtest_include.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
@@ -219,6 +222,73 @@ TEST(FilterParserTest, Rating) {
   EXPECT_FALSE(Accepts(u"rating:>=4"_s, SongWithRating(0.6F)));
 }
 
+// Regression test: clearing the rating saves it as 0 instead of -1, which "rating:0" didn't match, and "rating:>0" matched.
+TEST(FilterParserTest, ClearedRatingIsNotRated) {
+
+  for (const float rating : {-1.0F, 0.0F}) {
+    SCOPED_TRACE(rating);
+    EXPECT_TRUE(Accepts(u"rating:0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:=0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:f0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:<=0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:<1"_s, SongWithRating(rating)));
+    EXPECT_FALSE(Accepts(u"rating:>0"_s, SongWithRating(rating)));
+    EXPECT_FALSE(Accepts(u"rating:!=0"_s, SongWithRating(rating)));
+  }
+
+  EXPECT_FALSE(Accepts(u"rating:0"_s, SongWithRating(0.1F)));
+  EXPECT_TRUE(Accepts(u"rating:>0"_s, SongWithRating(0.1F)));
+  EXPECT_TRUE(Accepts(u"rating:!=0"_s, SongWithRating(0.1F)));
+
+}
+
+// Regression test: only the equal and not equal operators rounded the rating to half stars, so "rating:>=4" didn't match a rating of 0.78, which is shown with 4 stars and matched by "rating:4".
+TEST(FilterParserTest, RatingIsComparedInHalfStars) {
+
+  for (int song_half_stars = 0; song_half_stars <= 10; ++song_half_stars) {
+    for (const float offset : {-0.02F, 0.0F, 0.02F, 0.04F}) {
+      const float rating = static_cast<float>(song_half_stars) / 10.0F + offset;
+      if (rating > 1.0F) continue;
+      SCOPED_TRACE(rating);
+      const Song song = SongWithRating(rating);
+      for (int half_stars = 0; half_stars <= 10; ++half_stars) {
+        const QString stars = QString::number(half_stars / 2.0);
+        SCOPED_TRACE(stars.toStdString());
+        EXPECT_EQ(song_half_stars == half_stars, Accepts(u"rating:"_s + stars, song));
+        EXPECT_EQ(song_half_stars == half_stars, Accepts(u"rating:="_s + stars, song));
+        EXPECT_EQ(song_half_stars != half_stars, Accepts(u"rating:!="_s + stars, song));
+        EXPECT_EQ(song_half_stars > half_stars, Accepts(u"rating:>"_s + stars, song));
+        EXPECT_EQ(song_half_stars >= half_stars, Accepts(u"rating:>="_s + stars, song));
+        EXPECT_EQ(song_half_stars < half_stars, Accepts(u"rating:<"_s + stars, song));
+        EXPECT_EQ(song_half_stars <= half_stars, Accepts(u"rating:<="_s + stars, song));
+      }
+    }
+  }
+
+}
+
+// Regression test: the value was converted to lower case, which makes two characters of "İ", so it didn't match itself.
+TEST(FilterParserTest, ValueMatchesInAnyCase) {
+
+  for (const QString &filter : {u"İstanbul"_s, u"İSTANBUL"_s, u"title:İstanbul"_s, u"title:=\"İstanbul\""_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"İstanbul"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"Ankara"_s)));
+  }
+  EXPECT_FALSE(Accepts(u"title:!=İstanbul"_s, SongWithTitle(u"İstanbul"_s)));
+  EXPECT_FALSE(Accepts(u"-İstanbul"_s, SongWithTitle(u"İstanbul"_s)));
+
+  for (const QString &filter : {u"ÆRLIG"_s, u"ærlig"_s, u"title:Ærlig"_s, u"TITLE:=ÆRLIG"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"Ærlig"_s)));
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"ÆRLIG"_s)));
+  }
+
+  EXPECT_TRUE(Accepts(u"rating:>F0.5"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:>F0.9"_s, SongWithRating(0.8F)));
+
+}
+
 TEST(FilterParserTest, HalfStarRating) {
   EXPECT_TRUE(Accepts(u"rating:4.5"_s, SongWithRating(0.9F)));
   EXPECT_FALSE(Accepts(u"rating:4.5"_s, SongWithRating(0.8F)));
@@ -289,6 +359,27 @@ TEST(FilterParserTest, ExclamationMarkIsNotEqual) {
 
 }
 
+// Regression test: "nan" and floats which are too large were compared as ratings, and converting them to an integer is undefined.
+TEST(FilterParserTest, RatingOutOfRangeIsNotCompared) {
+
+  for (const QString &value : {u"nan"_s, u"fnan"_s, u"nanf"_s, u"inf"_s, u"f1e30"_s, u"f-1e30"_s, u"f1.1"_s, u"f-1.1"_s, u"5.1"_s}) {
+    SCOPED_TRACE(value.toStdString());
+    for (const QString &filter_operator : {QString(), u"="_s, u"!="_s, u">"_s, u"<"_s}) {
+      SCOPED_TRACE(filter_operator.toStdString());
+      const QString filter = u"rating:"_s + filter_operator + value;
+      EXPECT_FALSE(Accepts(filter, SongWithRating(0.8F)));
+      EXPECT_FALSE(Accepts(filter, SongWithRating(-1.0F)));
+      // It's searched for as text instead.
+      EXPECT_TRUE(Accepts(filter, SongWithTitle(value)));
+    }
+  }
+
+  EXPECT_TRUE(Accepts(u"rating:f1"_s, SongWithRating(1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:5"_s, SongWithRating(1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:f-1"_s, SongWithRating(-1.0F)));
+
+}
+
 // Regression test: a rating which is not a rating was compared as not rated, so "rating:6" and "rating:abc" matched the songs which are not rated, and "rating:>7" matched all rated songs.
 TEST(FilterParserTest, InvalidRatingIsNotCompared) {
 
@@ -335,6 +426,115 @@ TEST(FilterParserTest, TooLargeLengthIsNotCompared) {
   EXPECT_FALSE(Accepts(u"length:<999999999999999999:00"_s, song));
   EXPECT_TRUE(Accepts(u"length:<9999999999"_s, song));
   EXPECT_TRUE(Accepts(u"length:<99999999:00:00"_s, song));
+
+}
+
+// Regression test: a column before a group in parentheses was ignored, so "artist:(foo OR bar)" searched all columns.
+// Each filter is the same as the one without the group.
+TEST(FilterParserTest, ColumnBeforeParentheses) {
+
+  SongList songs;
+  const QStringList texts = QStringList() << QString() << u"foo"_s << u"bar"_s << u"foo bar"_s << u"baz"_s << u"2001"_s;
+  for (const QString &title : texts) {
+    for (const QString &artist : texts) {
+      for (const int year : {-1, 2000, 2001, 2005}) {
+        Song song = SongWithTitle(title);
+        song.set_artist(artist);
+        song.set_year(year);
+        song.set_length_nanosec((year - 1900) * 1000000000LL);
+        songs << song;
+      }
+    }
+  }
+
+  const QList<std::pair<QString, QString>> filters = QList<std::pair<QString, QString>>()
+    << std::make_pair(u"artist:(foo OR bar)"_s, u"artist:foo OR artist:bar"_s)
+    << std::make_pair(u"artist:(foo bar)"_s, u"artist:foo artist:bar"_s)
+    << std::make_pair(u"artist: (foo OR bar"_s, u"artist:foo OR artist:bar"_s)
+    << std::make_pair(u"ARTIST:(\"foo bar\" OR baz) title:foo"_s, u"(artist:\"foo bar\" OR artist:baz) title:foo"_s)
+    << std::make_pair(u"artist:(foo OR bar) baz"_s, u"(artist:foo OR artist:bar) baz"_s)
+    << std::make_pair(u"artist:=(foo OR bar)"_s, u"artist:=foo OR artist:=bar"_s)
+    << std::make_pair(u"artist:!=(foo OR bar)"_s, u"artist:!=foo artist:!=bar"_s)
+    << std::make_pair(u"artist:!(foo)"_s, u"artist:!=foo"_s)
+    << std::make_pair(u"-artist:(foo OR bar)"_s, u"-artist:foo -artist:bar"_s)
+    << std::make_pair(u"artist:(foo -bar)"_s, u"artist:foo -artist:bar"_s)
+    << std::make_pair(u"artist:(foo OR =bar)"_s, u"artist:foo OR artist:=bar"_s)
+    << std::make_pair(u"artist:((foo OR bar) AND (baz OR foo))"_s, u"(artist:foo OR artist:bar) AND (artist:baz OR artist:foo)"_s)
+    << std::make_pair(u"artist:=(foo OR title:bar)"_s, u"artist:=foo OR title:bar"_s)
+    << std::make_pair(u"artist:(foo title:(bar OR baz) bar)"_s, u"artist:foo (title:bar OR title:baz) artist:bar"_s)
+    << std::make_pair(u"artist:=(\"\" OR foo)"_s, u"artist:=\"\" OR artist:=foo"_s)
+    << std::make_pair(u"year:(2000 OR 2001)"_s, u"year:2000 OR year:2001"_s)
+    << std::make_pair(u"year:(>2000 <2005)"_s, u"year:>2000 year:<2005"_s)
+    << std::make_pair(u"year:>=(2001)"_s, u"year:>=2001"_s)
+    << std::make_pair(u"length:(1:40 OR 101)"_s, u"length:1:40 OR length:101"_s)
+    << std::make_pair(u"artist:() foo"_s, u"foo"_s)
+    << std::make_pair(u"title:=()"_s, QString())
+    << std::make_pair(u"title:=(foo OR )"_s, u"title:=foo"_s);
+
+  for (const std::pair<QString, QString> &filter : filters) {
+    SCOPED_TRACE(filter.first.toStdString());
+    for (const Song &song : std::as_const(songs)) {
+      EXPECT_EQ(Accepts(filter.second, song), Accepts(filter.first, song)) << song.title().toStdString() << ", " << song.artist().toStdString() << ", " << song.year();
+    }
+  }
+
+}
+
+// Regression test: each opening parenthesis and '-' was parsed recursively, so a filter with a lot of them overflowed the stack.
+TEST(FilterParserTest, DeeplyNestedFilter) {
+
+  const Song foo = SongWithTitle(u"foo"_s);
+  const Song bar = SongWithTitle(u"bar"_s);
+
+  for (const int depth : {1, 50, 99, 100, 101, 1000, 100000}) {
+    SCOPED_TRACE(depth);
+    const QString opening = QString(depth, u'(');
+    const QString closing = QString(depth, u')');
+    for (const QString &filter : {QString(opening + u"foo"_s), QString(opening + u"foo"_s + closing), QString(opening + u"foo"_s + closing + u" -bar"_s), QString(u"-"_s + opening + u"-foo"_s + closing)}) {
+      EXPECT_TRUE(Accepts(filter, foo));
+      EXPECT_FALSE(Accepts(filter, bar));
+    }
+    for (const QString &filter : {QString(QString(depth, u'-') + u"foo"_s), QString(u"(-"_s.repeated(depth) + u"foo"_s + closing), QString(u"-("_s.repeated(depth) + u"foo"_s)}) {
+      EXPECT_EQ(depth % 2 == 0, Accepts(filter, foo));
+      EXPECT_EQ(depth % 2 != 0, Accepts(filter, bar));
+    }
+    EXPECT_TRUE(Accepts(QString(u"title:("_s.repeated(depth) + u"foo"_s), foo));
+    EXPECT_FALSE(Accepts(QString(u"title:("_s.repeated(depth) + u"foo"_s), bar));
+    EXPECT_TRUE(Accepts(opening, foo));
+    EXPECT_TRUE(Accepts(opening + closing, foo));
+  }
+
+}
+
+// Regression test: an AND at the end of the filter or of a group in parentheses, and repeated operators, were searched for as words, like while typing "foo AND bar".
+TEST(FilterParserTest, AndWithoutSearchTermIsIgnored) {
+
+  for (const QString &filter : {u"foo AND"_s, u"foo AND "_s, u"foo AND AND"_s, u"(foo AND)"_s, u"foo AND)"_s, u"foo AND -"_s, u"foo - AND"_s, u"- AND foo"_s, u"foo OR AND"_s, u"foo AND OR"_s, u"foo AND year:== AND"_s, u"year:> AND foo"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"and or"_s)));
+  }
+
+  for (const QString &filter : {u"foo AND bar"_s, u"foo AND AND bar"_s, u"(foo AND) bar"_s, u"(foo AND) AND bar"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo bar"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"foo and"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"bar and"_s)));
+  }
+
+  for (const QString &filter : {u"foo AND OR bar"_s, u"foo OR AND bar"_s, u"foo - OR AND bar"_s, u"(foo AND) OR bar"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo"_s)));
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"bar"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"and or"_s)));
+  }
+
+  // Inside a word, in quotes, in lower case or at the start it's still searched for.
+  for (const QString &filter : {u"foo ANDY"_s, u"foo \"AND\""_s, u"foo and"_s, u"AND foo"_s, u"title:AND foo"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo andy"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"foo"_s)));
+  }
 
 }
 
@@ -421,6 +621,29 @@ TEST(FilterParserTest, EqualOperatorWithQuotedValue) {
   EXPECT_TRUE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"live"_s)));
   EXPECT_FALSE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"Alive"_s)));
   EXPECT_TRUE(Accepts(u"title:=\"12\\\" Mix\""_s, SongWithTitle(u"12\" Mix"_s)));
+
+}
+
+// Regression test: the title of a song without a title is the filename, so "title:=" didn't match songs without a title.
+TEST(FilterParserTest, EmptyTitleMatchesSongWithFilename) {
+
+  Song song_without_title = SongWithTitle(QString());
+  song_without_title.set_basefilename(u"track01.flac"_s);
+  Song song_with_title = SongWithTitle(u"Live"_s);
+  song_with_title.set_basefilename(u"track02.flac"_s);
+
+  for (const QString &filter : {u"title:="_s, u"title:=="_s, u"title:=\"\""_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, song_without_title));
+    EXPECT_FALSE(Accepts(filter, song_with_title));
+  }
+  EXPECT_FALSE(Accepts(u"-title:="_s, song_without_title));
+  EXPECT_TRUE(Accepts(u"-title:="_s, song_with_title));
+
+  // The filename is still searched for like a title.
+  EXPECT_TRUE(Accepts(u"title:track01"_s, song_without_title));
+  EXPECT_TRUE(Accepts(u"title:=track01.flac"_s, song_without_title));
+  EXPECT_FALSE(Accepts(u"title:track02"_s, song_with_title));
 
 }
 

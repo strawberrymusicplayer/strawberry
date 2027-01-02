@@ -27,13 +27,12 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsmp3.h"
 #include "ui_transcoderoptionsmp3.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/transcodersettings.h"
 
 namespace {

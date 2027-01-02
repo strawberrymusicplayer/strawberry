@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,7 +22,8 @@
 #include <QRegularExpression>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
+#include "utilities/transliterate.h"
 #include "lyricssearchrequest.h"
 #include "songlyricscomlyricsprovider.h"
 
@@ -38,25 +39,34 @@ constexpr char kLyricsStart[] = "<div id=\"songLyricsDiv\"[^>]+>";
 SongLyricsComLyricsProvider::SongLyricsComLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : HtmlLyricsProvider(u"songlyrics.com"_s, true, QLatin1String(kStartTag), QLatin1String(kEndTag), QLatin1String(kLyricsStart), false, network, parent) {}
 
+// Returns an empty URL when nothing is left of the artist or title, like for "???".
 QUrl SongLyricsComLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + StringFixup(request.artist) + QLatin1Char('/') + StringFixup(request.title) + "-lyrics/"_L1);
+  const QString artist = StringFixup(request.artist);
+  const QString title = StringFixup(request.title);
+  if (artist.isEmpty() || title.isEmpty()) return QUrl();
+
+  return QUrl(QLatin1String(kUrl) + artist + QLatin1Char('/') + title + "-lyrics/"_L1);
 
 }
 
-QString SongLyricsComLyricsProvider::StringFixup(QString text) {
+// The URL has hyphens instead of apostrophes, but not at the start or end, like "don-t-stop-believin" for "Don't Stop Believin'".
+// Other punctuation is left out, like "acdc" for "AC/DC".
+QString SongLyricsComLyricsProvider::StringFixup(const QString &text) {
 
   static const QRegularExpression regex_illegal_characters(u"[^\\w0-9\\- ]"_s);
   static const QRegularExpression regex_multiple_whitespaces(u" {2,}"_s);
   static const QRegularExpression regex_multiple_dashes(u"(-)\\1+"_s);
+  static const QRegularExpression regex_outer_dashes(u"^-|-$"_s);
 
-  return text.replace(u'/', u'-')
+  return Utilities::Transliterate(text)
              .replace(u'\'', u'-')
              .remove(regex_illegal_characters)
              .replace(regex_multiple_whitespaces, u" "_s)
              .simplified()
              .replace(u' ', u'-')
              .replace(regex_multiple_dashes, u"-"_s)
+             .remove(regex_outer_dashes)
              .toLower();
 
 }

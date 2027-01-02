@@ -80,6 +80,7 @@ class OrganizeDialog : public QDialog {
   void ShowNoSongsWarning();
 
   void SetCopy(const bool copy);
+  void SetCanMove(const bool can_move);
 
   static Organize::NewSongInfoList ComputeNewSongsFilenames(const SongList &songs, const OrganizeFormat &format, const QString &extension = QString(), const QString &root = QString());
 

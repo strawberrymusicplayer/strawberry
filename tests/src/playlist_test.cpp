@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -4456,6 +4456,51 @@ TEST_F(PlaylistTest, QueueChangesUpdateTracksTogether) {
   clear_spies();
   queue->Clear();
   EXPECT_EQ(0U, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_total_length.count());
+
+}
+
+// Regression test: the total length was calculated from the whole queue for each updated track, which was slow when updating many tracks in a large queue.
+TEST_F(PlaylistTest, QueueTotalLengthIsUpdatedOnceForUpdatedTracks) {
+
+  const auto make_song = [](const int i, const qint64 length_nanosec) {
+    Song song(Song::Source::LocalFile);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, length_nanosec);
+    song.set_url(QUrl::fromLocalFile(u"/music/%1.flac"_s.arg(i)));
+    return song;
+  };
+
+  const int count = 50;
+  SongList songs;
+  SongList loaded_songs;
+  for (int i = 0; i < count; ++i) {
+    songs << make_song(i, 1000);
+    loaded_songs << make_song(i, 3000);
+  }
+  playlist_.InsertSongs(songs);
+
+  Queue *queue = playlist_.queue();
+  QModelIndexList source_indexes;
+  for (int i = 0; i < count; ++i) source_indexes << playlist_.index(i, 0);
+  queue->ToggleTracks(source_indexes);
+  ASSERT_EQ(static_cast<quint64>(count) * 1000, queue->GetTotalLength());
+
+  QSignalSpy spy_data_changed(queue, &Queue::dataChanged);
+  QSignalSpy spy_total_length(queue, &Queue::TotalLengthChanged);
+  playlist_.UpdateItems(loaded_songs);
+  EXPECT_EQ(count, spy_data_changed.count());
+  EXPECT_EQ(0, spy_total_length.count());
+  EXPECT_TRUE(QTest::qWaitFor([&spy_total_length]() { return !spy_total_length.isEmpty(); }));
+  EXPECT_EQ(1, spy_total_length.count());
+  EXPECT_EQ(static_cast<quint64>(count) * 3000, queue->GetTotalLength());
+
+  // The total length is right at once when the queue changes too, and not updated again after that.
+  spy_total_length.clear();
+  Q_EMIT playlist_.dataChanged(playlist_.index(0, 0), playlist_.index(0, 0));
+  EXPECT_EQ(0, queue->TakeNext());
+  EXPECT_EQ(1, spy_total_length.count());
+  EXPECT_EQ(static_cast<quint64>(count - 1) * 3000, queue->GetTotalLength());
+  QTest::qWait(300);
   EXPECT_EQ(1, spy_total_length.count());
 
 }

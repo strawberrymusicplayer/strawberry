@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -44,7 +44,7 @@ bool NotificationCenterSupported() {
 
 }  // namespace
 
-OSDMac::OSDMac(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent) : OSDBase(tray_icon, parent), authorized_(true) {
+OSDMac::OSDMac(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent) : OSDBase(tray_icon, parent), authorized_(true) {
 
   // Notifications are allowed until the authorization is known, the user is asked to allow them at startup.
   CheckAuthorization();
@@ -84,7 +84,6 @@ void OSDMac::SetAuthorized(const bool authorized) {
   else {
     qLog(Error) << "Notifications are not allowed in the system settings, native notifications are not supported.";
   }
-  UpdateType();
 
 }
 

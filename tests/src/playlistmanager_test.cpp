@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -88,11 +88,11 @@
 #include "constants/timeconstants.h"
 #include "core/database.h"
 #include "core/mimedata.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/stylesheetloader.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectiondirectory.h"
@@ -1123,6 +1123,41 @@ TEST_F(PlaylistManagerTest, QueueChangedIsOnlySentForOpenPlaylists) {
   ASSERT_TRUE(playlist_manager_->Close(id));
   spy.clear();
   Q_EMIT playlist->QueueChanged();
+  EXPECT_EQ(0, spy.count());
+
+}
+
+TEST_F(PlaylistManagerTest, PlayableItemsChangedIsOnlySentForOpenPlaylists) {
+
+  const int id = AddPlaylistWithPendingItem(true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PlayableItemsChanged);
+
+  Q_EMIT playlist->PlayableItemsChanged();
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(playlist, spy.first().at(0).value<Playlist*>());
+
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  spy.clear();
+  Q_EMIT playlist->PlayableItemsChanged();
+  EXPECT_EQ(0, spy.count());
+
+}
+
+// The dynamic mode of an open playlist is reported with the playlist, a closed playlist isn't used anymore.
+TEST_F(PlaylistManagerTest, DynamicModeChangedIsOnlySentForOpenPlaylists) {
+
+  const int id = AddPlaylistWithPendingItem(true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::DynamicModeChanged);
+
+  Q_EMIT playlist->DynamicModeChanged(true);
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(playlist, spy.first().at(0).value<Playlist*>());
+
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  spy.clear();
+  Q_EMIT playlist->DynamicModeChanged(true);
   EXPECT_EQ(0, spy.count());
 
 }
@@ -2178,6 +2213,55 @@ TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
   EXPECT_TRUE(saved_playlist(u"Drum & Bass.xspf"_s).contains(u"<title>Drum &amp; Bass</title>"_s));
 
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+// Regression test: the dialogs for saving playlists had no parent, so they could be shown on another screen, or behind the main window.
+TEST_F(PlaylistManagerTest, DialogsForSavingHaveParent) {
+
+  const QScopeGuard remove_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kLastSavePath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveExtension, u"xspf"_s);
+    s.setValue(PlaylistSettings::kLastSaveAllPath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveAllExtension, u"xspf"_s);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Ask_User));
+    s.endGroup();
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->New(u"First"_s, SongList() << song);
+  WaitForOpenPlaylistsRestored();
+
+  // Accepts the dialogs, and keeps their class names.
+  QStringList dialogs;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [this, &dialogs]() {
+    QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (!dialog) return;
+    dialogs << QLatin1String(dialog->metaObject()->className());
+    EXPECT_EQ(&playlist_container_, dialog->parentWidget()) << dialogs.last().toStdString();
+    if (QMessageBox *message_box = qobject_cast<QMessageBox*>(dialog)) {
+      message_box->button(QMessageBox::Yes)->click();
+    }
+    else {
+      dialog->done(QDialog::Accepted);
+    }
+  });
+  timer.start(10);
+
+  playlist_manager_->SaveWithUI(playlist_manager_->current_id(), u"First"_s);
+  EXPECT_EQ(QStringList() << u"QFileDialog"_s << u"PlaylistSaveOptionsDialog"_s, dialogs);
+  ASSERT_TRUE(QFile::exists(temp_dir_.filePath(u"First.xspf"_s)));
+
+  // The file exists now, so it asks before replacing it.
+  dialogs.clear();
+  playlist_manager_->SaveAllPlaylists();
+  EXPECT_EQ(QStringList() << u"SavePlaylistsDialog"_s << u"PlaylistSaveOptionsDialog"_s << u"QMessageBox"_s, dialogs);
 
 }
 

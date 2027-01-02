@@ -34,7 +34,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "credentialsmanager/credentialsbackendinterface.h"
 #include "credentialsmanager/credentialsreply.h"

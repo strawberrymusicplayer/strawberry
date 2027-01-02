@@ -44,11 +44,10 @@
 #include <QToolButton>
 #include <QUndoStack>
 #include <QtEvents>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "filterparser/filterparser.h"
 #include "playlist.h"
 #include "playlisttabbar.h"

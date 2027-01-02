@@ -35,8 +35,8 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
 #include "core/song.h"
+#include "network/networkaccessmanager.h"
 #include "constants/tidalsettings.h"
 #include "tidalservice.h"
 #include "tidalbaserequest.h"

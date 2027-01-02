@@ -25,7 +25,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/database.h"
-#include "core/scopedtransaction.h"
+#include "core/scopedsqltransaction.h"
 #include "core/sqlquery.h"
 #include "core/song.h"
 #include "radiobackend.h"
@@ -104,7 +104,7 @@ void RadioBackend::ReplaceChannels(const Song::Source source, const RadioChannel
     QMutexLocker l(db_->Mutex());
     QSqlDatabase db(db_->Connect());
     // The channels are replaced in one transaction, so the old channels are kept when the new channels can't be stored.
-    ScopedTransaction t(&db);
+    ScopedSqlTransaction t(&db);
     if (!t.started()) return;
 
     SqlQuery q_delete(db);

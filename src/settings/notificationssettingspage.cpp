@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,12 +43,11 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QtEvents>
-#include <QSettings>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "osd/osdbase.h"
 #include "osd/osdpretty.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "notificationssettingspage.h"
@@ -113,7 +112,7 @@ NotificationsSettingsPage::NotificationsSettingsPage(SettingsDialog *dialog, OSD
   QObject::connect(ui_->notifications_font_choose, &QPushButton::clicked, this, &NotificationsSettingsPage::ChooseFont);
   QObject::connect(ui_->notifications_exp_chooser1, &QToolButton::triggered, this, &NotificationsSettingsPage::InsertVariableFirstLine);
   QObject::connect(ui_->notifications_exp_chooser2, &QToolButton::triggered, this, &NotificationsSettingsPage::InsertVariableSecondLine);
-  QObject::connect(ui_->notifications_disable_duration, &QCheckBox::toggled, ui_->notifications_duration, &NotificationsSettingsPage::setDisabled);
+  QObject::connect(ui_->notifications_disable_duration, &QCheckBox::toggled, this, &NotificationsSettingsPage::NotificationTypeChanged);
 
   ui_->notifications_native->setEnabled(osd_->SupportsNativeNotifications());
   ui_->notifications_tray->setEnabled(osd_->SupportsTrayPopups());

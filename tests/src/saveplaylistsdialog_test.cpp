@@ -31,7 +31,7 @@
 #include <QMessageBox>
 #include <QWidget>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "dialogs/saveplaylistsdialog.h"
 

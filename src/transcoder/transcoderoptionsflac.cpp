@@ -23,13 +23,12 @@
 #include <QWidget>
 #include <QString>
 #include <QSlider>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsflac.h"
 #include "ui_transcoderoptionsflac.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/flacenc";

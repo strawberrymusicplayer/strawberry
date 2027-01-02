@@ -28,7 +28,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 
 #include "scrobblersettingsservice.h"
 

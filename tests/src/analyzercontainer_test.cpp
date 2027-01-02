@@ -27,7 +27,7 @@
 #include <QStringList>
 #include <QTest>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "analyzer/analyzerbase.h"
 #include "analyzer/analyzercontainer.h"
 

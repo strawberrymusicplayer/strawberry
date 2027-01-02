@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "gtest_include.h"
@@ -50,8 +51,8 @@
 
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/song.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osdpretty.h"
 #include "osd/osdbase.h"
@@ -105,6 +106,19 @@ class OSDPrettyTest : public ::testing::Test {
   qreal Opacity() const {
     QGraphicsOpacityEffect *opacity_effect = qobject_cast<QGraphicsOpacityEffect*>(osd_->graphicsEffect());
     return opacity_effect ? opacity_effect->opacity() : osd_->windowOpacity();
+  }
+
+  // Moves the mouse over the OSD.
+  void Hover() {
+    const QPointF pos(osd_->rect().center());
+    QEnterEvent enter_event(pos, pos, osd_->mapToGlobal(pos));
+    QCoreApplication::sendEvent(osd_.get(), &enter_event);
+  }
+
+  // Moves the mouse away from the OSD.
+  void Leave() {
+    QEvent leave_event(QEvent::Leave);
+    QCoreApplication::sendEvent(osd_.get(), &leave_event);
   }
 
   // Returns the timer which hides the OSD after the popup duration.
@@ -176,6 +190,26 @@ TEST_F(OSDPrettyTest, MessageAfterSecondHideDuringFadeOutIsShown) {
 
 }
 
+// Regression test: hiding a hidden OSD started the fade-out, so a message right after it was not shown.
+TEST_F(OSDPrettyTest, MessageAfterHidingHiddenOSDIsShown) {
+
+  osd_->set_popup_duration(5000);
+  ASSERT_FALSE(osd_->isVisible());
+  osd_->hide();
+  EXPECT_FALSE(osd_->isVisible());
+
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  EXPECT_TRUE(osd_->isVisible());
+  EXPECT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  EXPECT_TRUE(osd_->isVisible());
+
+  // A visible OSD is still faded out.
+  osd_->hide();
+  EXPECT_TRUE(osd_->isVisible());
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+
+}
+
 // Clicking the OSD fades it out before the timeout of the message, the timeout must not fade out the next message while it fades in.
 TEST_F(OSDPrettyTest, MessageAfterClickDuringFadeOutStopsPreviousTimeout) {
 
@@ -215,6 +249,91 @@ TEST_F(OSDPrettyTest, ClickStopsTimeout) {
   ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
   EXPECT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
   EXPECT_TRUE(osd_->isVisible());
+
+}
+
+// Regression test: fading set the opacity without the mouse over the OSD, so it was fully visible after fading in under the mouse, and it became visible again before it faded out.
+TEST_F(OSDPrettyTest, StaysTransparentUnderMouseWhileFading) {
+
+  // The window opacity is stored with 8 bits.
+  constexpr qreal kMaximumHoverOpacity = 0.26;
+
+  QTimer *popup_timer = PopupTimer();
+  ASSERT_TRUE(popup_timer);
+
+  osd_->set_popup_duration(5000);
+  osd_->ShowMessage(u"Summary 1"_s, u"Message 1"_s, QImage());
+  Hover();
+  ASSERT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
+  EXPECT_NEAR(Opacity(), 0.25, 0.01);
+
+  Leave();
+  EXPECT_EQ(Opacity(), 1.0);
+
+  Hover();
+  EXPECT_NEAR(Opacity(), 0.25, 0.01);
+  osd_->hide();
+  qreal highest_opacity = 0.0;
+  ASSERT_TRUE(WaitFor([this, &highest_opacity]() {
+    highest_opacity = std::max(highest_opacity, Opacity());
+    return !osd_->isVisible();
+  }));
+  EXPECT_LE(highest_opacity, kMaximumHoverOpacity);
+
+  // The next message is not transparent when the mouse is not over it.
+  osd_->ShowMessage(u"Summary 2"_s, u"Message 2"_s, QImage());
+  EXPECT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+
+}
+
+// The OSD keeps fading out when the mouse leaves it, instead of being fully visible.
+TEST_F(OSDPrettyTest, KeepsFadingWhenMouseLeaves) {
+
+  osd_->set_popup_duration(5000);
+  ShowAndStartFadeOut();
+
+  Hover();
+  Leave();
+  EXPECT_LT(Opacity(), 1.0);
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+
+}
+
+// Regression test: when the duration was enabled while the OSD was shown, the timeout was not started, so the OSD was shown until it was clicked.
+TEST_F(OSDPrettyTest, HiddenWhenDurationIsEnabledWhileShown) {
+
+  const auto set_disable_duration = [this](const bool disable_duration) {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kDisableDuration, disable_duration);
+    s.endGroup();
+    osd_->ReloadSettings();
+  };
+
+  QTimer *popup_timer = PopupTimer();
+  ASSERT_TRUE(popup_timer);
+
+  set_disable_duration(true);
+  osd_->set_popup_duration(200);
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  Wait(100);
+  EXPECT_TRUE(osd_->isVisible());
+
+  // Reloading the settings with the duration still disabled doesn't start the timeout.
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
+
+  set_disable_duration(false);
+  EXPECT_TRUE(popup_timer->isActive());
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+
+  // Reloading the settings doesn't start the timeout for a hidden OSD, or while it fades in.
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
 
 }
 
@@ -535,7 +654,7 @@ Song HtmlSong() {
 TEST(OSDBaseTest, SummaryEscapedInToggleMode) {
 
   // The type of notification is native without reloading the settings, where the summary isn't escaped.
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   const Song song = HtmlSong();
   osd.SongChanged(song);
   osd.AlbumCoverLoaded(song, QUrl(), QImage());
@@ -557,7 +676,7 @@ TEST(OSDBaseTest, SummaryAndMessageEscapedWhenDisabled) {
   s.setValue(OSDSettings::kCustomTextEnabled, false);
   s.endGroup();
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   const Song song = HtmlSong();
   osd.SongChanged(song);
@@ -583,7 +702,7 @@ TEST(OSDBaseTest, ShownAgainDoesntShowNextMessageWhenDisabled) {
   s.setValue(OSDSettings::kCustomTextEnabled, false);
   s.endGroup();
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   Song first_song;
@@ -640,7 +759,7 @@ TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
     settings.endGroup();
   });
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   const Song song = HtmlSong();
   osd.SongChanged(song);
@@ -666,8 +785,9 @@ TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
 // Records the native notification instead of showing it, like a D-Bus notification server which supports markup.
 class NativeOSD : public OSDBase {
  public:
-  NativeOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+  NativeOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
 
+  bool SupportsNativeNotifications() const override { return true; }
   bool NativeNotificationsSupportMarkup() const override { return true; }
 
   QString summary_;
@@ -688,7 +808,6 @@ class NativeOSD : public OSDBase {
 // Records the native notification, where the pretty OSD is not supported, like on Wayland without layer shell.
 class NativeOSDWithoutPrettyOSD : public NativeOSD {
  public:
-  bool SupportsNativeNotifications() const override { return true; }
   bool SupportsOSDPretty() const override { return false; }
 };
 
@@ -834,6 +953,138 @@ TEST(OSDBaseTest, StoppedAfterPlaylistFinishedIsNotShown) {
   osd.AlbumCoverLoaded(song, QUrl(), QImage());
   osd.Stopped();
   EXPECT_EQ(u"Stopped"_s, osd.message_);
+
+}
+
+// Regression test: the paused and stopped notifications had the previous song and its cover, or no title for the first song, until the cover of the playing song was loaded.
+TEST(OSDBaseTest, PlayingSongIsShownBeforeCoverIsLoaded) {
+
+  NativeOSDWithoutPrettyOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/1"_s));
+  osd.SongChanged(song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - Title"_s, osd.summary_);
+
+  QImage image(10, 10, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  EXPECT_EQ(image, osd.image_);
+
+  Song next_song;
+  next_song.Init(u"Next title"_s, u"Artist"_s, u"Album"_s, 123);
+  next_song.set_url(QUrl(u"https://example.com/2"_s));
+  osd.SongChanged(next_song);
+  osd.Paused();
+  EXPECT_EQ(u"Paused"_s, osd.message_);
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  osd.summary_.clear();
+  osd.ReshowCurrentSong();
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  // The cover is still shown when only the title of the song changed.
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  song.set_title(u"New title"_s);
+  osd.SongChanged(song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - New title"_s, osd.summary_);
+  EXPECT_EQ(image, osd.image_);
+
+}
+
+// Regression test: when the track or disc of the playing song was edited, the notifications had the old track and disc until the song changed.
+TEST(OSDBaseTest, EditedMetadataOfPlayingSongIsShown) {
+
+  NativeOSDWithoutPrettyOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/1"_s));
+  song.set_track(1);
+  osd.SongChanged(song);
+
+  // The song is edited while the cover is loaded.
+  Song edited_song = song;
+  edited_song.set_track(2);
+  osd.SongMetadataChanged(edited_song);
+  QImage image(10, 10, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  EXPECT_EQ(u"Album, track 2"_s, osd.message_);
+
+  // The change itself is not shown, and the cover is kept.
+  osd.message_.clear();
+  edited_song.set_track(3);
+  osd.SongMetadataChanged(edited_song);
+  EXPECT_TRUE(osd.message_.isEmpty());
+  osd.ReshowCurrentSong();
+  EXPECT_EQ(u"Album, track 3"_s, osd.message_);
+  EXPECT_EQ(image, osd.image_);
+
+  // Another song is ignored, also when playback is stopped.
+  Song other_song = song;
+  other_song.set_url(QUrl(u"https://example.com/2"_s));
+  other_song.set_title(u"Other title"_s);
+  osd.SongMetadataChanged(other_song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - Title"_s, osd.summary_);
+  osd.Stopped();
+  osd.SongMetadataChanged(edited_song);
+  osd.ReshowCurrentSong();
+  EXPECT_TRUE(osd.summary_.isEmpty());
+
+}
+
+// Regression test: when a radio stream was started again after the playlist finished, it was taken for a title change, so it was not shown when notifications for title changes are turned off.
+TEST(OSDBaseTest, RadioStreamStartedAgainAfterPlaylistFinishedIsShown) {
+
+  const auto remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.remove(QString());
+    s.endGroup();
+  });
+  {
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.setValue(OSDSettings::kShowOnStreamTitleChange, false);
+    s.endGroup();
+  }
+
+  NativeOSDWithoutPrettyOSD osd;
+  osd.ReloadSettings();
+
+  Song song(Song::Source::RadioParadise);
+  song.set_url(QUrl(u"https://example.com/radio"_s));
+  song.set_title(u"Station"_s);
+  song.set_valid(true);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
+
+  // A title change is not shown.
+  song.set_title(u"Stream title"_s);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
+
+  osd.PlaylistFinished();
+  osd.Stopped();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+
+  song.set_title(u"Station"_s);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
 
 }
 

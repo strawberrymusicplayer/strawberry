@@ -38,9 +38,16 @@ DeviceStateFilterModel::DeviceStateFilterModel(QObject *parent, const DeviceMana
 
 }
 
+// A device which isn't mounted can't be copied to, and mounting it can give it another ID, then it's added as another device.
 bool DeviceStateFilterModel::filterAcceptsRow(const int row, const QModelIndex &parent) const {
+
   Q_UNUSED(parent)
-  return sourceModel()->index(row, 0).data(DeviceManager::Role_State).value<DeviceManager::State>() != state_ && sourceModel()->index(row, 0).data(DeviceManager::Role_CopyMusic).toBool();
+
+  const QModelIndex idx = sourceModel()->index(row, 0);
+  const DeviceManager::State state = idx.data(DeviceManager::Role_State).value<DeviceManager::State>();
+
+  return state != state_ && state != DeviceManager::State::NotMounted && idx.data(DeviceManager::Role_CopyMusic).toBool();
+
 }
 
 void DeviceStateFilterModel::ProxyRowCountChanged(const QModelIndex &idx, const int first, const int last) {

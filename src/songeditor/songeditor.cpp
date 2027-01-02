@@ -62,7 +62,7 @@
 #include "constants/collectionsettings.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/fileutils.h"
 #include "utilities/lrcutils.h"
 #include "tagger/taggerclient.h"

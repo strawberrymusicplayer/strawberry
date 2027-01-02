@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -34,7 +34,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/urlhandler.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "engine/enginebase.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistitem.h"
@@ -57,6 +57,7 @@ class Player : public PlayerInterface {
 
   friend class PlayerTest;
   friend class DiscordRichPresenceTest;
+  friend class Mpris2PlayerTest;
 
  public:
   explicit Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHandlers> url_handlers, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent = nullptr);
@@ -71,6 +72,7 @@ class Player : public PlayerInterface {
   PlaylistItemPtr GetCurrentItem() const override { return current_item_; }
   PlaylistItemPtr GetItemAt(const int pos) const override;
 
+  bool PreviousCanRestartTrack() const;
   bool PreviousWouldRestartTrack() const;
   bool is_current_track_loading() const { return !current_track_loading_url_.isEmpty(); }
   qint64 PositionNanosec() const;
@@ -150,6 +152,8 @@ class Player : public PlayerInterface {
   bool ResumePlayback();
 
   bool HandleStopAfter(const Playlist::AutoScroll autoscroll);
+
+  void SetCurrentItem(const PlaylistItemPtr &item);
 
   void DynamicItemsGenerated();
 

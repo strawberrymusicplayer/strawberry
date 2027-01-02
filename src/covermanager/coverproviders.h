@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,9 +52,6 @@ class CoverProviders : public QObject {
   void RemoveProvider(CoverProvider *provider);
 
   int NextId();
-
- private Q_SLOTS:
-  void ProviderDestroyed();
 
  private:
   Q_DISABLE_COPY(CoverProviders)

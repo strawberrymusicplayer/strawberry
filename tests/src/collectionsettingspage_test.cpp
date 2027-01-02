@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,21 +23,25 @@
 
 #include "gtest_include.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QListView>
 #include <QSpinBox>
 #include <QString>
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/database.h"
 #include "core/memorydatabase.h"
 #include "core/musicstorage.h"
+#include "settings/settings.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectiondirectorymodel.h"
 #include "constants/collectionsettings.h"
+#include "settings/collectionsettingsdirectorymodel.h"
 #include "settings/collectionsettingspage.h"
 
 using std::make_shared;
@@ -163,6 +167,93 @@ TEST_F(CollectionSettingsPageTest, RemovedDirectoryRowMatchesStorage) {
 
   ASSERT_EQ(1, directory_model_->rowCount());
   EXPECT_EQ(QStringList() << u"/tmp/b"_s, storage_paths);
+
+}
+
+// Regression test: only the row of a directory added before the dialog was cancelled was removed, so it was added to the collection the next time the settings were saved.
+TEST_F(CollectionSettingsPageTest, CancelledDirectoryIsNotAddedLater) {
+
+  backend_->AddDirectory(u"/tmp/a"_s);
+  page_->Load();
+
+  QListView *list = page_->findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, list);
+  CollectionSettingsDirectoryModel *settings_directory_model = qobject_cast<CollectionSettingsDirectoryModel*>(list->model());
+  ASSERT_NE(nullptr, settings_directory_model);
+
+  settings_directory_model->AddDirectory(u"/tmp/b"_s);
+  page_->Reject();
+  page_->Load();
+  EXPECT_EQ(1, settings_directory_model->rowCount());
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s, settings_directory_model->paths());
+
+  QCheckBox *startup_scan = page_->findChild<QCheckBox*>(u"startup_scan"_s);
+  ASSERT_NE(nullptr, startup_scan);
+  startup_scan->toggle();
+  page_->Accept();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s, directory_model_->paths());
+
+}
+
+// A directory added and applied is added to the collection, and a directory removed before the dialog was cancelled is kept.
+TEST_F(CollectionSettingsPageTest, AddedDirectoryIsSavedAndCancelledRemovalIsNot) {
+
+  backend_->AddDirectory(u"/tmp/a"_s);
+  page_->Load();
+
+  QListView *list = page_->findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, list);
+  CollectionSettingsDirectoryModel *settings_directory_model = qobject_cast<CollectionSettingsDirectoryModel*>(list->model());
+  ASSERT_NE(nullptr, settings_directory_model);
+
+  settings_directory_model->AddDirectory(u"/tmp/b"_s);
+  page_->set_changed();
+  page_->Accept();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s << u"/tmp/b"_s, directory_model_->paths());
+
+  page_->Load();
+  settings_directory_model->RemoveDirectory(settings_directory_model->index(0, 0));
+  page_->Reject();
+  page_->Load();
+  page_->set_changed();
+  page_->Accept();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s << u"/tmp/b"_s, directory_model_->paths());
+
+}
+
+// Regression test: a directory added twice had two rows, removing one of them removed the directory and its songs from the collection, while the other row was still shown.
+TEST_F(CollectionSettingsPageTest, DirectoryIsOnlyListedOnce) {
+
+  backend_->AddDirectory(u"/tmp/a"_s);
+  backend_->AddDirectory(u"/tmp/b"_s);
+  page_->Load();
+
+  QListView *list = page_->findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, list);
+  CollectionSettingsDirectoryModel *settings_directory_model = qobject_cast<CollectionSettingsDirectoryModel*>(list->model());
+  ASSERT_NE(nullptr, settings_directory_model);
+
+  settings_directory_model->AddDirectory(u"/tmp/a"_s);
+  EXPECT_EQ(2, settings_directory_model->rowCount());
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s << u"/tmp/b"_s, settings_directory_model->paths());
+
+  // The directories shown are the directories in the collection after saving.
+  settings_directory_model->RemoveDirectory(settings_directory_model->index(settings_directory_model->rowCount() - 1, 0));
+  QStringList paths_shown;
+  for (int row = 0; row < settings_directory_model->rowCount(); ++row) {
+    paths_shown << settings_directory_model->index(row, 0).data().toString();
+  }
+  page_->set_changed();
+  page_->Accept();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(paths_shown, directory_model_->paths());
+
+  // A removed directory can be added again.
+  settings_directory_model->AddDirectory(u"/tmp/b"_s);
+  EXPECT_EQ(2, settings_directory_model->rowCount());
 
 }
 

@@ -48,7 +48,7 @@
 #include "taskmanager.h"
 #include "database.h"
 #include "sqlquery.h"
-#include "scopedtransaction.h"
+#include "scopedsqltransaction.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -366,7 +366,7 @@ bool Database::ExecSchemaCommands(QSqlDatabase &db, const QString &schema, const
 
   // On failure, the inner transaction is rolled back, an outer transaction is rolled back by the caller.
   if (!in_transaction) {
-    ScopedTransaction inner_transaction(&db);
+    ScopedSqlTransaction inner_transaction(&db);
     // Without a transaction, the commands would change a transaction already open on the connection, which is not rolled back here.
     if (!inner_transaction.started()) {
       error = inner_transaction.error();

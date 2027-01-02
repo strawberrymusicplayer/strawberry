@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -523,6 +523,7 @@ bool CollectionTreeView::RestoreLevelFocus(const QModelIndex &parent, const qsiz
 
 }
 
+// A song without a title is searched for by the filename it's shown with, an empty title would be ignored and show the whole collection.
 void CollectionTreeView::SearchForThis() {
 
   if (!filter_model() || !collection_model_ || !filter_widget_) return;
@@ -541,7 +542,7 @@ void CollectionTreeView::SearchForThis() {
     case CollectionItem::Type::Song:{
       const SongList songs = collection_model_->GetChildSongs(idx);
       if (songs.isEmpty()) return;
-      search = u"title:"_s + FilterParser::QuoteValue(songs.last().title());
+      search = u"title:"_s + FilterParser::QuoteValue(songs.last().PrettyTitle());
       break;
     }
 

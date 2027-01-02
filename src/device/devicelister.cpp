@@ -25,11 +25,15 @@
 #  include <gpod/itdb.h>
 #endif
 
+#include <utility>
+
 #include <QThread>
+#include <QMutex>
 #include <QDir>
 #include <QFile>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QUrl>
 
@@ -103,8 +107,51 @@ int DeviceLister::MountDeviceAsync(const QString &id) {
 }
 
 // Do whatever needs to be done to safely remove the device.
+// UnmountDevice() returns true when unmounting continues after it returns, then the lister calls DeviceUnmountFinished() when it's done.
+// The request is ignored when the device is already being unmounted.
 void DeviceLister::UnmountDeviceAsync(const QString &id) {
-  QMetaObject::invokeMethod(this, "UnmountDevice", Qt::QueuedConnection, Q_ARG(QString, id));
+
+  if (!DeviceUnmountStarted(id)) return;
+
+  QMetaObject::invokeMethod(this, [this, id]() {
+    if (!UnmountDevice(id)) DeviceUnmountFinished(id);
+  }, Qt::QueuedConnection);
+
+}
+
+bool DeviceLister::IsUnmountingDevice(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  return unmounting_ids_.contains(id);
+
+}
+
+// Returns false when the device is already being unmounted.
+bool DeviceLister::DeviceUnmountStarted(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  if (unmounting_ids_.contains(id)) return false;
+  unmounting_ids_.insert(id);
+
+  return true;
+
+}
+
+void DeviceLister::DeviceUnmountFinished(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  unmounting_ids_.remove(id);
+
+}
+
+// Called with the free space when it was read through the open connection to the device.
+// Only listers which would need another connection to read it use the value.
+void DeviceLister::SetDeviceFreeSpace(const QString &id, const quint64 free_space) {
+
+  Q_UNUSED(free_space)
+
+  UpdateDeviceFreeSpace(id);
+
 }
 
 void DeviceLister::MountDevice(const QString &id, const int request_id) {
@@ -219,6 +266,8 @@ QString GetIpodModel(Itdb_IpodModel model) {
     case ITDB_IPOD_MODEL_REGULAR:
     case ITDB_IPOD_MODEL_CLASSIC_SILVER:
     case ITDB_IPOD_MODEL_CLASSIC_BLACK:
+    case ITDB_IPOD_MODEL_VIDEO_WHITE:
+    case ITDB_IPOD_MODEL_VIDEO_BLACK:
       return u"standard"_s;
 
     case ITDB_IPOD_MODEL_COLOR_U2:
@@ -234,9 +283,9 @@ QString GetIpodModel(Itdb_IpodModel model) {
 #endif
 }  // namespace
 
-QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path) const {
+QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path, const bool is_ipod) {
 
-  if (IsIpod(path)) {
+  if (is_ipod) {
     QUrl ret;
     ret.setScheme(u"ipod"_s);
     ret.setPath(QDir::fromNativeSeparators(path));
@@ -247,12 +296,15 @@ QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path) const {
 
 }
 
+// This and GuessIconForPath() read files on the device, which can block when the device is slow, so they should be called in the thread of the lister and not in the GUI thread.
 bool DeviceLister::IsIpod(const QString &path) {
   return QFile::exists(path + "/iTunes_Control"_L1) ||
     QFile::exists(path + "/iPod_Control"_L1) ||
     QFile::exists(path + "/iTunes/iTunes_Control"_L1);
 }
 
+// The first icon which can be loaded is used, so the icon for the model and colour is first, and the general iPod icon is last.
+// Only the models and colours we have an icon for are added.
 QVariantList DeviceLister::GuessIconForPath(const QString &path) {
 
   QVariantList ret;
@@ -263,33 +315,22 @@ QVariantList DeviceLister::GuessIconForPath(const QString &path) {
     itdb_device_set_mountpoint(device, path.toLocal8Bit().constData());
     const Itdb_IpodInfo *info = itdb_device_get_ipod_info(device);
 
-    if (!info) {
-      ret << u"device-ipod"_s;
-      itdb_device_free(device);
-      return ret;
-    }
-
-    if (info->ipod_model == ITDB_IPOD_MODEL_INVALID) {
-      ret << u"device-ipod"_s;
-    }
-    else {
-      QString model = GetIpodModel(info->ipod_model);
-      QString colour = GetIpodColour(info->ipod_model);
-
+    if (info) {
+      const QString model = GetIpodModel(info->ipod_model);
+      const QString colour = GetIpodColour(info->ipod_model);
+      QStringList icon_names;
       if (!model.isEmpty()) {
-        QString model_icon = QStringLiteral("multimedia-player-ipod-%1").arg(model);
-        if (QFile(model_icon).exists()) ret << model_icon;
         if (!colour.isEmpty()) {
-          QString colour_icon = QStringLiteral("multimedia-player-ipod-%1-%2").arg(model, colour);
-          if (QFile(colour_icon).exists()) ret << colour_icon;
+          icon_names << QStringLiteral("multimedia-player-ipod-%1-%2").arg(model, colour);
         }
+        icon_names << QStringLiteral("multimedia-player-ipod-%1").arg(model);
+        icon_names << QStringLiteral("device-ipod-%1").arg(model);
       }
-
-      if (ret.isEmpty()) {
-        ret << u"device-ipod"_s;
+      for (const QString &icon_name : std::as_const(icon_names)) {
+        if (QFile::exists(QStringLiteral(":/icons/64x64/%1.png").arg(icon_name))) ret << icon_name;
       }
-
     }
+    ret << u"device-ipod"_s;
 
     itdb_device_free(device);
 

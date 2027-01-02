@@ -24,10 +24,9 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
-#include <QSettings>
 
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/scrobblersettings.h"
 #include "scrobblersettingsservice.h"
 

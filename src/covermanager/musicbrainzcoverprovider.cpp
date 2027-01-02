@@ -32,8 +32,8 @@
 #include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
+#include "network/networkaccessmanager.h"
 #include "albumcoverfetcher.h"
 #include "jsoncoverprovider.h"
 #include "musicbrainzcoverprovider.h"

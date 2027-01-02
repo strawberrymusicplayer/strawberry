@@ -39,7 +39,7 @@ class QPainter;
 class QModelIndex;
 class QPaintEvent;
 class QResizeEvent;
-class MultiSortFilterProxy;
+class MultiSortFilterProxyModel;
 
 class GroupedIconView : public QListView {
   Q_OBJECT
@@ -109,7 +109,7 @@ class GroupedIconView : public QListView {
 
   int IndexAboveOrBelow(int index, const int d) const;
 
-  MultiSortFilterProxy *proxy_model_;
+  MultiSortFilterProxyModel *proxy_model_;
   QList<QRect> visual_rects_;
   QList<Header> headers_;
 

@@ -44,10 +44,11 @@
 #endif
 
 #include "core/song.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "engine/enginebase.h"
 #include "engine/gstenginepipeline.h"
 #include "collection/collectiondirectory.h"
+#include "collection/collectionsubdirectory.h"
 #include "playlist/playlistitem.h"
 #include "playlist/playlistitemsavedata.h"
 #include "playlist/playlistsequence.h"

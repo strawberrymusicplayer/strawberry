@@ -37,7 +37,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 
 using namespace Qt::Literals::StringLiterals;
 
