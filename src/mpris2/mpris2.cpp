@@ -515,6 +515,7 @@ void Mpris2::CurrentSongMetadataChanged() {
 
 }
 
+// The track list only has the tracks around the current song, clients would keep an added track which is not in it, since the track list is not replaced when it's unchanged.
 void Mpris2::PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid &after_track_id) {
 
   if (track_ids.isEmpty() || !playlist_manager_->active() || playlist_manager_->active_id() != playlist_id) {
@@ -523,12 +524,15 @@ void Mpris2::PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track
 
   // The items were inserted contiguously after after_track_id, so chain the AfterTrack:
   // the first track follows after_track_id, and each subsequent track follows the previous one.
+  const Track_Ids tracks = Tracks();
   QDBusObjectPath after_track_path = after_track_id.isNull() ? QDBusObjectPath(kNoTrack) : current_track_id(after_track_id);
   for (const QUuid &track_id : track_ids) {
     const QDBusObjectPath track_path = current_track_id(track_id);
-    const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
-    if (!metadata.isEmpty() && !metadata.first().isEmpty()) {
-      Q_EMIT TrackAdded(metadata.first(), after_track_path);
+    if (tracks.contains(track_path)) {
+      const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
+      if (!metadata.isEmpty() && !metadata.first().isEmpty()) {
+        Q_EMIT TrackAdded(metadata.first(), after_track_path);
+      }
     }
     after_track_path = track_path;
   }

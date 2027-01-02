@@ -841,6 +841,51 @@ TEST_F(Mpris2PlayerTest, RatingIsSentWhenPlaybackIsStopped) {
 
 }
 
+// Regression test: the track list only has the tracks around the current song, but tracks added outside it were also reported, so clients had tracks which were not in it.
+TEST_F(Mpris2PlayerTest, TrackAddedIsOnlySentForTracksInTrackList) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  const auto make_songs = [](const QString &title, const int count) {
+    SongList songs;
+    for (int i = 0; i < count; ++i) {
+      Song song(Song::Source::Stream);
+      song.Init(title + QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+      song.set_url(QUrl(u"https://example.com/%1/%2"_s.arg(title).arg(i)));
+      songs << song;
+    }
+    return songs;
+  };
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(make_songs(u"song"_s, 50));
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  QTest::qWait(100);
+  const Track_Ids tracks = mpris2_->Tracks();
+  ASSERT_EQ(20, tracks.count());
+
+  QSignalSpy spy_added(&*mpris2_, &Mpris2::TrackAdded);
+  QSignalSpy spy_replaced(&*mpris2_, &Mpris2::TrackListReplaced);
+
+  playlist->InsertSongs(make_songs(u"end"_s, 2), -1, false, false, false, true);
+  playlist->InsertSongs(make_songs(u"middle"_s, 2), 30, false, false, false, true);
+  ASSERT_EQ(54, playlist->rowCount());
+  QTest::qWait(100);
+  EXPECT_EQ(tracks, mpris2_->Tracks());
+  EXPECT_EQ(0, spy_added.count());
+  EXPECT_EQ(0, spy_replaced.count());
+
+  // Only the first one is still in the track list.
+  playlist->InsertSongs(make_songs(u"last"_s, 2), 19, false, false, false, true);
+  ASSERT_EQ(1, spy_added.count());
+  EXPECT_EQ(u"last0"_s, spy_added.first().at(0).toMap().value(u"xesam:title"_s).toString());
+  EXPECT_EQ(tracks.at(18), spy_added.first().at(1).value<QDBusObjectPath>());
+  EXPECT_TRUE(QTest::qWaitFor([&spy_replaced]() { return spy_replaced.count() == 1; }, 5000));
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"
