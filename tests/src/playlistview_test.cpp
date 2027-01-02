@@ -413,6 +413,50 @@ TEST_F(PlaylistViewTest, PlayingRowIsPaintedAgainWhenMoodbarStyleChanges) {
 
 #endif  // HAVE_MOODBAR
 
+// Regression test: only the first column of the current track was moved, and always by the same width, so the play or pause icon was drawn over the text with higher rows or a narrow first column.
+TEST_F(PlaylistViewTest, CurrentTrackContentStartsAfterIcon) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"Album"_s) << MakeSong(u"Album"_s));
+  playlist.set_current_row(0);
+
+  for (const bool show_bars : {true, false}) {
+    SCOPED_TRACE(show_bars);
+    {
+      Settings s;
+      s.beginGroup(PlaylistSettings::kSettingsGroup);
+      s.setValue(PlaylistSettings::kShowBars, show_bars);
+      s.setValue(PlaylistSettings::kGlowEffect, false);
+      s.endGroup();
+    }
+
+    PlaylistView view;
+    ShowView(&playlist, &view);
+    if (HasFatalFailure()) return;
+    view.viewport()->grab();
+
+    const int icon_right = view.CurrentTrackIconRight();
+    ASSERT_GT(icon_right, 0);
+
+    const QModelIndex idx_current = view.model()->index(0, 0);
+    const QModelIndex idx_other = view.model()->index(1, 0);
+
+    // A column under the icon, a column which is partly under it, and a column after it.
+    const QRect rect_under(0, 0, icon_right / 2, 20);
+    const QRect rect_partly(icon_right / 2, 0, 100, 20);
+    const QRect rect_after(icon_right, 0, 100, 20);
+
+    EXPECT_TRUE(view.ContentRect(rect_under, idx_current).isEmpty());
+    EXPECT_EQ(icon_right, view.ContentRect(rect_partly, idx_current).left());
+    EXPECT_EQ(rect_partly.right(), view.ContentRect(rect_partly, idx_current).right());
+    EXPECT_EQ(rect_after, view.ContentRect(rect_after, idx_current));
+
+    EXPECT_EQ(rect_under, view.ContentRect(rect_under, idx_other));
+    EXPECT_EQ(rect_partly, view.ContentRect(rect_partly, idx_other));
+  }
+
+}
+
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.
 // When the bar was disabled, the row height was set when the current row was drawn without the bar, so when the bar was enabled, it was drawn with the empty pixmaps.
 TEST_F(PlaylistViewTest, CurrentTrackBarDrawnAfterPaletteChange) {

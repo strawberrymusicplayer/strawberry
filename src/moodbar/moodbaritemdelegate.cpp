@@ -105,8 +105,9 @@ void MoodbarItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
 
   if (!pixmap.isNull()) {
     // Make a little border for the moodbar
-    const QRect moodbar_rect(option.rect.adjusted(1, 1, -1, -1));
-    painter->drawPixmap(moodbar_rect, pixmap);
+    // The size of the whole column is used for the pixmap, since it's shared by all rows with the same song.
+    const QRect moodbar_rect(playlist_view_->ContentRect(option.rect, idx).adjusted(1, 1, -1, -1));
+    if (!moodbar_rect.isEmpty()) painter->drawPixmap(moodbar_rect, pixmap);
   }
 
 }

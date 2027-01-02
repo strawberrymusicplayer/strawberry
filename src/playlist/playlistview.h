@@ -113,6 +113,8 @@ class PlaylistView : public QTreeView {
   Playlist *playlist() const { return playlist_; }
   AppearanceSettings::BackgroundImageType background_image_type() const { return background_image_type_; }
   Qt::Alignment column_alignment(int section) const;
+  int CurrentTrackIconRight() const;
+  QRect ContentRect(const QRect &rect, const QModelIndex &idx) const;
 
   void ResetHeaderState();
 
