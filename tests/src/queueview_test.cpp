@@ -25,6 +25,7 @@
 #include <QMimeData>
 #include <QRect>
 #include <QPoint>
+#include <QPointF>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -480,7 +481,12 @@ TEST(QueueViewTest, SongsCanBeReorderedByDragging) {
   QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
 
   // The event is only accepted if the songs can be dropped there, without that there is no drop.
-  const auto drag = [queue_list](const QMimeData *data, const QPoint pos) {
+  const auto drag = [queue_list](const QMimeData *data, const QPoint position) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF pos = position;
+#else
+    const QPoint pos = position;
+#endif
     QDragEnterEvent enter_event(pos, Qt::MoveAction, data, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(queue_list->viewport(), &enter_event);
     QDragMoveEvent move_event(pos, Qt::MoveAction, data, Qt::LeftButton, Qt::NoModifier);

@@ -470,8 +470,8 @@ TEST_F(Mpris2PlayerTest, TrackListIsSentWhenItChanges) {
   };
 
   // Added in two steps.
-  playlist->InsertSongs(songs.first(3));
-  playlist->InsertSongs(songs.sliced(3));
+  playlist->InsertSongs(SongList() << songs.takeFirst() << songs.takeFirst() << songs.takeFirst());
+  playlist->InsertSongs(songs);
   EXPECT_TRUE(sent_once());
 
   playlist->removeRows(0, 1);
