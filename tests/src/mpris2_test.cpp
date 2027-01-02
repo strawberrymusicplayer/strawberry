@@ -160,6 +160,61 @@ TEST(Mpris2Test, SongUrlIsEncoded) {
 
 }
 
+class TestEngine : public EngineBase {
+ public:
+  bool Init() override { return true; }
+  State state() const override { return state_; }
+  bool Play(const bool pause, const quint64 offset_nanosec) override {
+    Q_UNUSED(offset_nanosec)
+    SetState(pause ? State::Paused : State::Playing);
+    return true;
+  }
+  void Stop(const bool stop_after = false) override {
+    Q_UNUSED(stop_after)
+    SetState(State::Empty);
+  }
+  void Pause() override { SetState(State::Paused); }
+  void Unpause() override { SetState(State::Playing); }
+  void Seek(const quint64 offset_nanosec) override { position_nanosec_ = static_cast<qint64>(offset_nanosec); }
+  void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
+  void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
+  qint64 position_nanosec() const override { return position_nanosec_; }
+  qint64 length_nanosec() const override { return kLengthNanosec; }
+  OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
+  bool ValidOutput(const QString &output) override {
+    Q_UNUSED(output)
+    return true;
+  }
+  QString DefaultOutput() const override { return QString(); }
+  bool CustomDeviceSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool ALSADeviceSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool ExclusiveModeSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool FadingSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+
+  void SetState(const State state) {
+    state_ = state;
+    Q_EMIT StateChanged(state);
+  }
+
+  State state_ = State::Empty;
+  qint64 position_nanosec_ = 0;
+};
+
+}  // namespace
+
+// Not in the unnamed namespace, since it's a friend of Player.
 class Mpris2PlayerTest : public ::testing::Test {
  protected:
   Mpris2PlayerTest() : tagger_client_(new TaggerClient()), sequence_(nullptr, new DummySettingsProvider) {
@@ -190,6 +245,9 @@ class Mpris2PlayerTest : public ::testing::Test {
     QSignalSpy spy_loaded(&*playlist_manager_, &PlaylistManager::AllPlaylistsLoaded);
     playlist_manager_->Init(&sequence_, &playlist_container_);
     player_ = make_shared<Player>(task_manager, url_handlers, playlist_manager_);
+    engine_ = make_shared<TestEngine>();
+    player_->engine_ = engine_;
+    QObject::connect(&*engine_, &EngineBase::StateChanged, &*player_, &Player::EngineStateChanged);
     mpris2_ = make_unique<Mpris2>(player_, playlist_manager_, current_albumcover_loader_);
 
     // The playlist is also sent when the playlists are loaded.
@@ -215,9 +273,12 @@ class Mpris2PlayerTest : public ::testing::Test {
   SharedPtr<Database> database_;
   SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader_;
   SharedPtr<PlaylistManager> playlist_manager_;
+  SharedPtr<TestEngine> engine_;
   SharedPtr<Player> player_;
   ScopedPtr<Mpris2> mpris2_;
 };
+
+namespace {
 
 // Regression test: only changes of the title, artist or album of the current song were sent, so the metadata still had the old rating after the song was rated.
 TEST_F(Mpris2PlayerTest, MetadataIsUpdatedWhenRatingChanges) {
@@ -364,8 +425,55 @@ TEST_F(Mpris2PlayerTest, TrackListIsSentWhenItChanges) {
 
   // The current song is reset after the engine is stopped.
   player_->Stop();
-  Q_EMIT player_->engine()->StateChanged(EngineBase::State::Empty);
   EXPECT_TRUE(sent_once());
+
+}
+
+// Regression test: the position was not changed after the playing song was removed from the playlist, since the track ID was compared with the current song of the playlist.
+TEST_F(Mpris2PlayerTest, PositionIsSetWhenPlayingSongIsRemoved) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  SongList songs;
+  for (int i = 0; i < 3; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  const QDBusObjectPath first_track_id = mpris2_->Metadata().value(u"mpris:trackid"_s).value<QDBusObjectPath>();
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  const QDBusObjectPath track_id = mpris2_->Metadata().value(u"mpris:trackid"_s).value<QDBusObjectPath>();
+  ASSERT_NE(first_track_id, track_id);
+
+  mpris2_->SetPosition(track_id, 10 * kUsecPerSec);
+  EXPECT_EQ(10 * kNsecPerSec, engine_->position_nanosec_);
+
+  playlist->removeRows(1, 1);
+  ASSERT_EQ(-1, playlist->current_row());
+  ASSERT_TRUE(mpris2_->CanSeek());
+  mpris2_->SetPosition(track_id, 20 * kUsecPerSec);
+  EXPECT_EQ(20 * kNsecPerSec, engine_->position_nanosec_);
+
+  playlist->Clear();
+  mpris2_->SetPosition(track_id, 30 * kUsecPerSec);
+  EXPECT_EQ(30 * kNsecPerSec, engine_->position_nanosec_);
+
+  // Another song than the playing one, and after the end of the song.
+  mpris2_->SetPosition(first_track_id, 40 * kUsecPerSec);
+  mpris2_->SetPosition(track_id, 181 * kUsecPerSec);
+  EXPECT_EQ(30 * kNsecPerSec, engine_->position_nanosec_);
+
+  player_->Stop();
+  mpris2_->SetPosition(track_id, 50 * kUsecPerSec);
+  EXPECT_EQ(30 * kNsecPerSec, engine_->position_nanosec_);
 
 }
 

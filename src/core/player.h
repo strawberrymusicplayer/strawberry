@@ -57,6 +57,7 @@ class Player : public PlayerInterface {
 
   friend class PlayerTest;
   friend class DiscordRichPresenceTest;
+  friend class Mpris2PlayerTest;
 
  public:
   explicit Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHandlers> url_handlers, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent = nullptr);

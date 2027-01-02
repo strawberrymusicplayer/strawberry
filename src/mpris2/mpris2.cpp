@@ -738,12 +738,10 @@ void Mpris2::Seek(qint64 offset) {
 
 }
 
+// The track ID is compared with the one in the metadata, since the playing song is not in the active playlist when it was removed or its playlist was closed.
 void Mpris2::SetPosition(const QDBusObjectPath &trackId, qint64 offset) {
 
-  const QUuid playlist_item_uuid = current_playlist_item_uuid();
-  if (playlist_item_uuid.isNull()) return;
-
-  if (CanSeek() && trackId == current_track_id(playlist_item_uuid) && offset >= 0) {
+  if (CanSeek() && trackId == last_metadata_.value(u"mpris:trackid"_s).value<QDBusObjectPath>() && offset >= 0) {
     // Compare in microseconds, converting a large offset from a D-Bus client to nanoseconds would overflow.
     if (offset < player_->GetCurrentItem()->EffectiveMetadata().length_nanosec() / kNsecPerUsec) {
       player_->SeekToNanosec(static_cast<quint64>(offset) * kNsecPerUsec);
