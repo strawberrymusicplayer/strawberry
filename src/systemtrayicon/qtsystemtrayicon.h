@@ -31,7 +31,6 @@
 #include <QIcon>
 #include <QPixmap>
 #include <QAction>
-#include <QtEvents>
 
 #include "core/song.h"
 #include "systemtrayiconinterface.h"
