@@ -165,6 +165,16 @@ class BackendSettingsPageTest : public ::testing::Test {
     return QString();
   }
 
+  // Selects the output and loads the saved device for it, no devices are connected.
+  void LoadDevice(const QString &output, const QVariant &device) {
+    page_->configloaded_ = false;
+    QComboBox *combobox_output = page_->findChild<QComboBox*>(u"combobox_output"_s);
+    combobox_output->clear();
+    combobox_output->addItem(output, QVariant::fromValue(EngineBase::OutputDetails{output, output, QString()}));
+    page_->Load_Device(output, device);
+    page_->configloaded_ = true;
+  }
+
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
 
@@ -405,6 +415,50 @@ TEST_F(BackendSettingsPageTest, ExclusiveModeIsRestoredAfterOutputWithoutExclusi
   combobox_output->setCurrentIndex(1);
   EXPECT_TRUE(widget_exclusive_mode->isEnabled());
   EXPECT_FALSE(checkbox_exclusive_mode->isChecked());
+
+}
+
+// Regression test: a saved device which is not connected was replaced with "Automatically select" when the settings were saved, for outputs which don't support custom devices.
+TEST_F(BackendSettingsPageTest, UnavailableDeviceIsKept) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // The device is a number on macOS when it was saved by an older version.
+  const QVariantList devices = QVariantList() << u"{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}"_s << 42U;
+  for (const QVariant &device : devices) {
+    LoadDevice(device.metaType().id() == QMetaType::QString ? u"wasapi2sink"_s : u"osxaudiosink"_s, device);
+    EXPECT_EQ(device, CurrentDevice());
+    EXPECT_TRUE(combobox_device_->currentText().contains(device.toString()));
+
+    // Another device can be selected, and the saved device again.
+    EXPECT_TRUE(combobox_device_->isEnabled());
+    const int index = combobox_device_->currentIndex();
+    combobox_device_->setCurrentIndex(0);
+    EXPECT_FALSE(CurrentDevice().isValid());
+    combobox_device_->setCurrentIndex(index);
+    EXPECT_EQ(device, CurrentDevice());
+  }
+
+}
+
+// Only a saved device is added, and not for outputs which support custom devices, where it's shown as a custom device.
+TEST_F(BackendSettingsPageTest, UnavailableDeviceIsOnlyAddedWhenNeeded) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  LoadDevice(u"wasapi2sink"_s, QVariant());
+  EXPECT_EQ(1, combobox_device_->count());
+  EXPECT_FALSE(CurrentDevice().isValid());
+
+  LoadDevice(u"wasapi2sink"_s, QString());
+  EXPECT_EQ(1, combobox_device_->count());
+
+  LoadDevice(QLatin1String(GstEngine::kALSASink), u"hw:2,0"_s);
+  EXPECT_EQ(2, combobox_device_->count());
+  EXPECT_EQ(u"Custom"_s, combobox_device_->currentText());
+  EXPECT_EQ(QVariant(u"hw:2,0"_s), CurrentDevice());
 
 }
 

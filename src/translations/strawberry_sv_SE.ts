@@ -844,6 +844,10 @@
       <source>Delay between opening the audio device and starting playback, to avoid the start of the track being cut off while the device (DAC) is still becoming ready.  Set to 0 to disable.</source>
       <translation>Fördröjning mellan att ljudenheten öppnas och uppspelningen startar, så att början av spåret inte klipps bort medan enheten (DAC) fortfarande blir klar. Ange 0 för att inaktivera.</translation>
     </message>
+    <message>
+      <source>%1 (not available)</source>
+      <translation type="unfinished">%1 (not available)</translation>
+    </message>
   </context>
   <context>
     <name>BehaviourSettingsPage</name>

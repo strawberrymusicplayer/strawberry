@@ -309,6 +309,16 @@ void BackendSettingsPage::Load_Device(const QString &output, const QVariant &dev
     }
   }
 
+  // A saved device which is not connected is added to the list, so it's not replaced when the settings are saved, outputs which support custom devices show it as a custom device instead.
+  if (!player_->engine()->CustomDeviceSupport(output) && !device.toString().isEmpty() && FindDevice(ui_->combobox_device, device, false) == -1) {
+    devices++;
+    EngineDevice unavailable_device;
+    unavailable_device.description = tr("%1 (not available)").arg(device.toString());
+    unavailable_device.values << device;
+    unavailable_device.iconname = u"soundcard"_s;
+    AddDevice(ui_->combobox_device, unavailable_device);
+  }
+
   if (player_->engine()->CustomDeviceSupport(output)) {
     ui_->combobox_device->addItem(IconLoader::Load(u"soundcard"_s), QLatin1String(kOutputCustom), QVariant());
     ui_->lineedit_device->setEnabled(true);

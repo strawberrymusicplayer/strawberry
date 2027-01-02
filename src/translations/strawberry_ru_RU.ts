@@ -844,6 +844,10 @@
       <source>Delay between opening the audio device and starting playback, to avoid the start of the track being cut off while the device (DAC) is still becoming ready.  Set to 0 to disable.</source>
       <translation>Задержка перед воспроизведением после открытия аудиоустройства. Предотвращает обрезание начала трека, пока устройство (ЦАП) подготавливается к работе. Установите 0 для отключения.</translation>
     </message>
+    <message>
+      <source>%1 (not available)</source>
+      <translation type="unfinished">%1 (not available)</translation>
+    </message>
   </context>
   <context>
     <name>BehaviourSettingsPage</name>

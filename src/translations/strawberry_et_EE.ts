@@ -844,6 +844,10 @@
       <source>Delay between opening the audio device and starting playback, to avoid the start of the track being cut off while the device (DAC) is still becoming ready.  Set to 0 to disable.</source>
       <translation>Aeg heliseadme avamise ja taasesituse alusetamise vahel. Mõeldud vältimaks olukorda, kus loo algus jääb esitamata, sest seade (DAC) on veel valmendumas. 0 lülitab selle seadistuse väja.</translation>
     </message>
+    <message>
+      <source>%1 (not available)</source>
+      <translation type="unfinished">%1 (not available)</translation>
+    </message>
   </context>
   <context>
     <name>BehaviourSettingsPage</name>
