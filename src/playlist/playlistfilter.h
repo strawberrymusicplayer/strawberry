@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,6 +43,9 @@ class PlaylistFilter : public QSortFilterProxyModel {
 
   void SetFilterString(const QString &filter_string);
   QString filter_string() const { return filter_string_; }
+
+ Q_SIGNALS:
+  void FilterStringChanged();
 
  private:
   void BeginRowsFilterChange();

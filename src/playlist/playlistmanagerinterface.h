@@ -116,6 +116,7 @@ class PlaylistManagerInterface : public QObject {
   void CurrentChanged(Playlist *new_playlist, const int scroll_position = -1);
   void ActiveChanged(Playlist *new_playlist);
   void QueueChanged(Playlist *playlist);
+  void PlayableItemsChanged(Playlist *playlist);
   void DynamicModeChanged(Playlist *playlist);
 
   void Error(const QString &message);

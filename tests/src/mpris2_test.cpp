@@ -63,6 +63,7 @@
 #include "engine/enginebase.h"
 #include "mpris2/mpris2.h"
 #include "playlist/playlist.h"
+#include "playlist/playlistfilter.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
 #include "playlist/playlistitem.h"
@@ -950,6 +951,68 @@ TEST_F(Mpris2PlayerTest, PropertiesWithoutChangedValueAreAnnotated) {
 
   const QMap<QString, QString> expected_annotations = {{u"CanControl"_s, u"false"_s}, {u"Position"_s, u"false"_s}, {u"Tracks"_s, u"invalidates"_s}};
   EXPECT_EQ(expected_annotations, annotations);
+
+}
+
+// Regression test: clients were not notified that there is a next song when the search, the skipped songs or the album of a song changed, so next could stay disabled.
+TEST_F(Mpris2PlayerTest, CanGoNextIsSentWhenPlayableSongsChange) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+  const auto received = [&receiver](const bool can_go_next) {
+    return QTest::qWaitFor([&receiver, can_go_next]() { return receiver.properties_.contains(u"CanGoNext"_s) && receiver.properties_.value(u"CanGoNext"_s).toBool() == can_go_next; }, 2000);
+  };
+
+  SongList songs;
+  for (int i = 0; i < 2; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(u"Title%1"_s.arg(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_TRUE(received(true));
+  QTest::qWait(100);
+
+  playlist->filter()->SetFilterString(u"Title0"_s);
+  EXPECT_TRUE(received(false)) << "Search";
+  playlist->filter()->SetFilterString(QString());
+  EXPECT_TRUE(received(true)) << "Search cleared";
+
+  const QModelIndexList next_song = QModelIndexList() << playlist->index(1, 0);
+  playlist->SkipTracks(next_song);
+  EXPECT_TRUE(received(false)) << "Skipped";
+  playlist->SkipTracks(next_song);
+  EXPECT_TRUE(received(true)) << "Not skipped";
+
+  sequence_.SetShuffleMode(PlaylistSequence::ShuffleMode::InsideAlbum);
+  QTest::qWait(100);
+  const PlaylistItemPtr next_item = playlist->item_at(1);
+  Song next_metadata = next_item->OriginalMetadata();
+  next_metadata.set_album(u"Other album"_s);
+  playlist->UpdateItemMetadata(next_item, next_metadata, false);
+  EXPECT_TRUE(received(false)) << "Other album";
+  next_metadata.set_album(u"Album"_s);
+  playlist->UpdateItemMetadata(next_item, next_metadata, false);
+  EXPECT_TRUE(received(true)) << "Same album";
+
+  // The search of another playlist doesn't change anything.
+  const int active_id = playlist_manager_->active_id();
+  playlist_manager_->New(u"Other"_s);
+  ASSERT_EQ(active_id, playlist_manager_->active_id());
+  ASSERT_NE(playlist, playlist_manager_->current());
+  QTest::qWait(100);
+  receiver.properties_.clear();
+  playlist_manager_->current()->filter()->SetFilterString(u"Title0"_s);
+  QTest::qWait(100);
+  EXPECT_FALSE(receiver.properties_.contains(u"CanGoNext"_s));
 
 }
 

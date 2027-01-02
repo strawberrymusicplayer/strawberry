@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -190,6 +190,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
   Restore();
 
   filter_->setSourceModel(this);
+  QObject::connect(filter_, &PlaylistFilter::FilterStringChanged, this, &Playlist::PlayableItemsChanged);
   queue_->setSourceModel(this);
 
   // Connected after the filter and the queue, so they handled the inserted or removed rows before the summary and others read the rows through them.
@@ -4232,6 +4233,8 @@ void Playlist::SkipTracks(const QModelIndexList &source_indexes) {
     track_to_skip->SetShouldSkip(!(track_to_skip->GetShouldSkip()));
     Q_EMIT dataChanged(index(source_index.row(), 0), index(source_index.row(), ColumnCount - 1));
   }
+
+  Q_EMIT PlayableItemsChanged();
 
 }
 

@@ -153,6 +153,7 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistChanged, this, &Mpris2::PlaylistChangedSlot);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistRenamed, this, &Mpris2::PlaylistRenamed);
   QObject::connect(&*playlist_manager_, &PlaylistManager::QueueChanged, this, &Mpris2::PlaylistQueueChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PlayableItemsChanged, this, &Mpris2::PlaylistPlayableItemsChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::DynamicModeChanged, this, &Mpris2::PlaylistDynamicModeChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistAdded, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistClosed, this, &Mpris2::PlaylistCollectionChanged);
@@ -551,11 +552,14 @@ void Mpris2::PlaylistItemsRemoved(const int playlist_id, const QList<QUuid> &tra
 
 }
 
+// The next and previous songs can depend on the metadata, like when only songs in the same album or songs matching a search are played.
 void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &track_id) {
 
   if (track_id.isNull() || !playlist_manager_->active() || playlist_manager_->active_id() != playlist_id) {
     return;
   }
+
+  QueueCapabilitiesNotification();
 
   const QDBusObjectPath track_path = current_track_id(track_id);
   const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
@@ -1025,6 +1029,15 @@ void Mpris2::PlaylistRenamed(const int id, const QString &new_name) {
 void Mpris2::PlaylistQueueChanged(Playlist *playlist) {
 
   // A queued song is played next, so the queue decides if there is a next or previous song.
+  if (playlist == playlist_manager_->active()) {
+    QueueCapabilitiesNotification();
+  }
+
+}
+
+// Songs which don't match the search or are skipped are not played, so they decide if there is a next or previous song.
+void Mpris2::PlaylistPlayableItemsChanged(Playlist *playlist) {
+
   if (playlist == playlist_manager_->active()) {
     QueueCapabilitiesNotification();
   }

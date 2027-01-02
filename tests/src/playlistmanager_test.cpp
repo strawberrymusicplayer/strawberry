@@ -1127,6 +1127,23 @@ TEST_F(PlaylistManagerTest, QueueChangedIsOnlySentForOpenPlaylists) {
 
 }
 
+TEST_F(PlaylistManagerTest, PlayableItemsChangedIsOnlySentForOpenPlaylists) {
+
+  const int id = AddPlaylistWithPendingItem(true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PlayableItemsChanged);
+
+  Q_EMIT playlist->PlayableItemsChanged();
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(playlist, spy.first().at(0).value<Playlist*>());
+
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  spy.clear();
+  Q_EMIT playlist->PlayableItemsChanged();
+  EXPECT_EQ(0, spy.count());
+
+}
+
 // The dynamic mode of an open playlist is reported with the playlist, a closed playlist isn't used anymore.
 TEST_F(PlaylistManagerTest, DynamicModeChangedIsOnlySentForOpenPlaylists) {
 

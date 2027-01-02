@@ -223,6 +223,7 @@ class Mpris2 : public QObject {
   void PlaylistChangedSlot(Playlist *playlist);
   void PlaylistRenamed(const int id, const QString &new_name);
   void PlaylistQueueChanged(Playlist *playlist);
+  void PlaylistPlayableItemsChanged(Playlist *playlist);
   void PlaylistDynamicModeChanged(Playlist *playlist);
   void PlaylistCollectionChanged();
   void ActivePlaylistChanged(Playlist *playlist);

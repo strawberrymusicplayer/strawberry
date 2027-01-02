@@ -333,6 +333,7 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
   QObject::connect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::connect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::connect(playlist, &Playlist::PlayableItemsChanged, this, &PlaylistManager::OneOfPlaylistsPlayableItemsChanged);
   QObject::connect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::connect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
@@ -650,6 +651,7 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
   QObject::disconnect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::disconnect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::disconnect(playlist, &Playlist::PlayableItemsChanged, this, &PlaylistManager::OneOfPlaylistsPlayableItemsChanged);
   QObject::disconnect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::disconnect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
@@ -763,6 +765,10 @@ void PlaylistManager::OneOfPlaylistsChanged() {
 
 void PlaylistManager::OneOfPlaylistsQueueChanged() {
   Q_EMIT QueueChanged(qobject_cast<Playlist*>(sender()));
+}
+
+void PlaylistManager::OneOfPlaylistsPlayableItemsChanged() {
+  Q_EMIT PlayableItemsChanged(qobject_cast<Playlist*>(sender()));
 }
 
 void PlaylistManager::OneOfPlaylistsDynamicModeChanged() {
