@@ -144,6 +144,7 @@ void OSDBase::ReshowCurrentSong() {
 
 }
 
+// The playing song is shown instead of the song the cover was loaded for, since it can have been edited while the cover was loaded.
 void OSDBase::AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image) {
 
   if (song != song_playing_) return;
@@ -156,10 +157,10 @@ void OSDBase::AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QI
   last_image_uri_ = cover_url;
 
   if (radio_stream_metadata_change && !show_on_stream_title_change_) {
-    if (tray_icon_) tray_icon_->SetNowPlaying(song, cover_url);
+    if (tray_icon_) tray_icon_->SetNowPlaying(song_playing_, cover_url);
   }
   else {
-    ShowPlaying(song, cover_url, image);
+    ShowPlaying(song_playing_, cover_url, image);
   }
 
 }
@@ -213,6 +214,15 @@ void OSDBase::SongChanged(const Song &song) {
     last_image_ = QImage();
     last_image_uri_.clear();
   }
+
+}
+
+// Only keeps the new metadata for the next notification, like an edited track number, it's not shown for a small change.
+void OSDBase::SongMetadataChanged(const Song &song) {
+
+  if (song != song_playing_) return;
+
+  song_playing_ = song;
 
 }
 

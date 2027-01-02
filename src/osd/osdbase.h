@@ -59,6 +59,7 @@ class OSDBase : public QObject {
   void ReloadSettings();
 
   void SongChanged(const Song &song);
+  void SongMetadataChanged(const Song &song);
   void Paused();
   void Resumed();
   void Stopped();

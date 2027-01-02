@@ -658,6 +658,7 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(&*app_->player(), &Player::Stopped, ui_->playlist, &PlaylistContainer::ActiveStopped);
 
   QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongChanged, osd_, &OSDBase::SongChanged);
+  QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongMetadataChanged, osd_, &OSDBase::SongMetadataChanged);
 
   QObject::connect(&*app_->player(), &Player::Paused, osd_, &OSDBase::Paused);
   QObject::connect(&*app_->player(), &Player::Resumed, osd_, &OSDBase::Resumed);

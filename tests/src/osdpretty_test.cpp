@@ -861,6 +861,48 @@ TEST(OSDBaseTest, PlayingSongIsShownBeforeCoverIsLoaded) {
 
 }
 
+// Regression test: when the track or disc of the playing song was edited, the notifications had the old track and disc until the song changed.
+TEST(OSDBaseTest, EditedMetadataOfPlayingSongIsShown) {
+
+  NativeOSDWithoutPrettyOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/1"_s));
+  song.set_track(1);
+  osd.SongChanged(song);
+
+  // The song is edited while the cover is loaded.
+  Song edited_song = song;
+  edited_song.set_track(2);
+  osd.SongMetadataChanged(edited_song);
+  QImage image(10, 10, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  EXPECT_EQ(u"Album, track 2"_s, osd.message_);
+
+  // The change itself is not shown, and the cover is kept.
+  osd.message_.clear();
+  edited_song.set_track(3);
+  osd.SongMetadataChanged(edited_song);
+  EXPECT_TRUE(osd.message_.isEmpty());
+  osd.ReshowCurrentSong();
+  EXPECT_EQ(u"Album, track 3"_s, osd.message_);
+  EXPECT_EQ(image, osd.image_);
+
+  // Another song is ignored, also when playback is stopped.
+  Song other_song = song;
+  other_song.set_url(QUrl(u"https://example.com/2"_s));
+  other_song.set_title(u"Other title"_s);
+  osd.SongMetadataChanged(other_song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - Title"_s, osd.summary_);
+  osd.Stopped();
+  osd.SongMetadataChanged(edited_song);
+  osd.ReshowCurrentSong();
+  EXPECT_TRUE(osd.summary_.isEmpty());
+
+}
+
 // With a cover, the paused and stopped notifications have the cover.
 TEST(OSDBaseTest, PausedAndStoppedWithCoverHaveCover) {
 
