@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,9 +21,12 @@
 
 #include "gtest_include.h"
 
+#include <QList>
+#include <QPair>
 #include <QString>
 #include <QVariant>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QRadioButton>
 #include <QSystemTrayIcon>
 
@@ -92,5 +95,47 @@ TEST_F(BehaviourSettingsPageTest, TrayIconSettingsAreKeptWithoutSystemTray) {
   EXPECT_EQ(static_cast<int>(BehaviourSettings::StartupBehaviour::Hide), SavedValue(BehaviourSettings::kStartupBehaviour).toInt());
 
 }
+
+#ifdef HAVE_TRANSLATIONS
+
+// Regression test: a saved language without an exactly matching translation, like "de" from before the translations got a region, was shown as the system default, and removed when saving the settings, although it was used when starting.
+// The translations are in translations.qrc.
+TEST_F(BehaviourSettingsPageTest, SavedLanguageUsesTheSameTranslationAsTheApplication) {
+
+  const QList<QPair<QString, QString>> languages = QList<QPair<QString, QString>>() << qMakePair(u"de"_s, u"de_DE"_s) << qMakePair(u"de-DE"_s, u"de_DE"_s) << qMakePair(u"fr_CA"_s, u"fr_FR"_s) << qMakePair(u"fr_BE"_s, u"fr_BE"_s);
+
+  for (const QPair<QString, QString> &language : languages) {
+    SCOPED_TRACE(language.first.toStdString());
+    {
+      Settings s;
+      s.beginGroup(BehaviourSettings::kSettingsGroup);
+      s.setValue(BehaviourSettings::kLanguage, language.first);
+      s.endGroup();
+    }
+    BehaviourSettingsPage page(nullptr);
+    page.Load();
+    QComboBox *combobox_language = page.findChild<QComboBox*>(u"combobox_language"_s);
+    ASSERT_NE(nullptr, combobox_language);
+    EXPECT_TRUE(combobox_language->currentText().endsWith(u'(' + language.second + u')'));
+    page.Save();
+    EXPECT_EQ(language.second, SavedValue(BehaviourSettings::kLanguage).toString());
+  }
+
+}
+
+TEST_F(BehaviourSettingsPageTest, SystemLanguageIsShownWithoutSavedLanguage) {
+
+  BehaviourSettingsPage page(nullptr);
+  page.Load();
+  QComboBox *combobox_language = page.findChild<QComboBox*>(u"combobox_language"_s);
+  ASSERT_NE(nullptr, combobox_language);
+  EXPECT_GT(combobox_language->count(), 1);
+  EXPECT_EQ(0, combobox_language->currentIndex());
+  page.Save();
+  EXPECT_TRUE(SavedValue(BehaviourSettings::kLanguage).toString().isEmpty());
+
+}
+
+#endif  // HAVE_TRANSLATIONS
 
 }  // namespace

@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/i18n">
+      <file alias="strawberry_de_DE.qm">../../src/translations/strawberry_de_DE.ts</file>
+      <file alias="strawberry_fr_BE.qm">../../src/translations/strawberry_fr_BE.ts</file>
+      <file alias="strawberry_fr_FR.qm">../../src/translations/strawberry_fr_FR.ts</file>
+    </qresource>
+</RCC>

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,6 +38,7 @@
 
 #include "constants/behavioursettings.h"
 #include "core/iconloader.h"
+#include "core/translations.h"
 #include "settings.h"
 #include "settings/settingspage.h"
 #include "credentialsmanager/credentialsmanager.h"
@@ -200,7 +201,11 @@ void BehaviourSettingsPage::Load() {
   }
 #endif
 
-  QString name = language_map_.key(s.value(kLanguage).toString());
+  // The same translation is shown as the one used when starting, since the saved language can be without a region, like "de", which older versions saved.
+  QStringList available_languages = language_map_.values();
+  available_languages.sort();
+  const QString language = Translations::FindLanguage(QStringList() << s.value(kLanguage).toString(), available_languages);
+  const QString name = language_map_.key(language);
   if (name.isEmpty()) {
     ui_->combobox_language->setCurrentIndex(0);
   }
