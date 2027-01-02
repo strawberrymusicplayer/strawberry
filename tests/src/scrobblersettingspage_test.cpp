@@ -32,6 +32,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVariant>
+#include <QWidget>
 
 #include "test_utils.h"
 #include "includes/shared_ptr.h"
@@ -118,8 +119,9 @@ class ScrobblerSettingsPageTest : public ::testing::Test {
       if (messagebox) messagebox->button(QMessageBox::Open)->click();
     });
     timer.start(10);
+    const qsizetype urls_count = url_handler_.urls().count();
     button->click();
-    ASSERT_EQ(1, url_handler_.urls().count());
+    ASSERT_EQ(urls_count + 1, url_handler_.urls().count());
   }
 
   void TestLoginAfterCancel() {
@@ -138,6 +140,52 @@ class ScrobblerSettingsPageTest : public ::testing::Test {
     EXPECT_EQ(kChangedSubmitDelay, submit_delay_->value());
     page_->Apply();
     EXPECT_EQ(kChangedSubmitDelay, SavedSubmitDelay());
+  }
+
+  // Fails the logins which are waiting, and returns how many message boxes were shown.
+  int FailLogins() const {
+    int messageboxes = 0;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&messageboxes]() {
+      QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!messagebox) return;
+      ++messageboxes;
+      messagebox->accept();
+    });
+    timer.start(10);
+    Q_EMIT lastfm_scrobbler_->AuthenticationComplete(false, u"Error"_s);
+    Q_EMIT listenbrainz_scrobbler_->AuthenticationComplete(false, u"Error"_s);
+    return messageboxes;
+  }
+
+  void TestLoginFailure(const QString &button_name) {
+
+    // The page is not shown when another page is selected in the dialog.
+    QWidget dialog;
+    page_->setParent(&dialog);
+    page_->hide();
+
+    dialog.show();
+    ASSERT_NO_FATAL_FAILURE(Login(button_name));
+    EXPECT_FALSE(page_->isVisible());
+    EXPECT_EQ(1, FailLogins());
+
+    page_->show();
+    ASSERT_NO_FATAL_FAILURE(Login(button_name));
+    EXPECT_TRUE(page_->isVisible());
+    EXPECT_EQ(1, FailLogins());
+
+    ASSERT_NO_FATAL_FAILURE(Login(button_name));
+    const QPushButton *login_button = page_->findChild<QPushButton*>(button_name);
+    EXPECT_FALSE(login_button->isEnabledTo(&*page_));
+    dialog.hide();
+    EXPECT_EQ(0, FailLogins());
+
+    // The login is finished, so it can be started again when the dialog is opened again.
+    EXPECT_TRUE(login_button->isEnabledTo(&*page_));
+
+    page_->setParent(nullptr);
+
   }
 
   TestUrlHandler url_handler_;
@@ -180,6 +228,15 @@ TEST_F(ScrobblerSettingsPageTest, ListenBrainzLoginKeepsChangesUntilApply) {
   ASSERT_NO_FATAL_FAILURE(Login(u"button_listenbrainz_login"_s));
   TestLoginBeforeApply();
 
+}
+
+// Regression test: the message box for a failed login was also shown after the dialog was closed.
+TEST_F(ScrobblerSettingsPageTest, LastFMLoginFailureIsOnlyShownWithDialog) {
+  TestLoginFailure(u"button_lastfm_login"_s);
+}
+
+TEST_F(ScrobblerSettingsPageTest, ListenBrainzLoginFailureIsOnlyShownWithDialog) {
+  TestLoginFailure(u"button_listenbrainz_login"_s);
 }
 
 }  // namespace

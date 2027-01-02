@@ -253,7 +253,7 @@ void ScrobblerSettingsPage::LastFM_AuthenticationComplete(const bool success, co
   if (!lastfm_waiting_for_auth_) return;
   lastfm_waiting_for_auth_ = false;
 
-  if (!success && !error.isEmpty()) {
+  if (!success && !error.isEmpty() && window()->isVisible()) {
     QMessageBox::warning(this, u"Authentication failed"_s, error);
   }
 
@@ -294,7 +294,7 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
   if (!listenbrainz_waiting_for_auth_) return;
   listenbrainz_waiting_for_auth_ = false;
 
-  if (!success) {
+  if (!success && window()->isVisible()) {
     QMessageBox::warning(this, u"Authentication failed"_s, error);
   }
 
