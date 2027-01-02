@@ -148,6 +148,23 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   bool FadingEnabled() const { return page_->findChild<QWidget*>(u"groupbox_fading"_s)->isEnabled(); }
 
+  static void SaveNormalization(const bool replaygain, const bool ebur128) {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.setValue(BackendSettings::kRgEnabled, replaygain);
+    s.setValue(BackendSettings::kEBUR128LoudnessNormalization, ebur128);
+    s.endGroup();
+  }
+
+  // Returns the name of the normalization radio button which is selected.
+  QString Normalization() const {
+    const QStringList names = QStringList() << u"radiobutton_no_audio_normalization"_s << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+    for (const QString &name : names) {
+      if (page_->findChild<QRadioButton*>(name)->isChecked()) return name;
+    }
+    return QString();
+  }
+
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
 
@@ -351,6 +368,46 @@ TEST_F(BackendSettingsPageTest, FadingOptionsAreRestoredAfterOutputWithoutFading
 
 }
 
+// Regression test: exclusive mode was turned off when an output which doesn't support it was selected, and stayed off when the previous output was selected again.
+// The option is only shown on Windows.
+TEST_F(BackendSettingsPageTest, ExclusiveModeIsRestoredAfterOutputWithoutExclusiveMode) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QComboBox *combobox_output = page_->findChild<QComboBox*>(u"combobox_output"_s);
+  const QWidget *widget_exclusive_mode = page_->findChild<QWidget*>(u"widget_exclusive_mode"_s);
+  QCheckBox *checkbox_exclusive_mode = page_->findChild<QCheckBox*>(u"checkbox_exclusive_mode"_s);
+  ASSERT_NE(nullptr, widget_exclusive_mode);
+  ASSERT_NE(nullptr, checkbox_exclusive_mode);
+  combobox_output->addItem(u"WASAPI"_s, QVariant::fromValue(EngineBase::OutputDetails{u"wasapisink"_s, u"WASAPI"_s, QString()}));
+  combobox_output->addItem(u"WASAPI2"_s, QVariant::fromValue(EngineBase::OutputDetails{u"wasapi2sink"_s, u"WASAPI2"_s, QString()}));
+  combobox_output->addItem(u"DirectSound"_s, QVariant::fromValue(EngineBase::OutputDetails{u"directsoundsink"_s, u"DirectSound"_s, QString()}));
+
+  combobox_output->setCurrentIndex(1);
+  EXPECT_TRUE(widget_exclusive_mode->isEnabled());
+  EXPECT_FALSE(checkbox_exclusive_mode->isChecked());
+  checkbox_exclusive_mode->setChecked(true);
+
+  // Also after more than one output without exclusive mode.
+  for (const int index : {3, 0}) {
+    combobox_output->setCurrentIndex(index);
+    EXPECT_FALSE(widget_exclusive_mode->isEnabled());
+    EXPECT_FALSE(checkbox_exclusive_mode->isChecked());
+  }
+  combobox_output->setCurrentIndex(2);
+  EXPECT_TRUE(widget_exclusive_mode->isEnabled());
+  EXPECT_TRUE(checkbox_exclusive_mode->isChecked());
+
+  // It stays off when it was turned off.
+  checkbox_exclusive_mode->setChecked(false);
+  combobox_output->setCurrentIndex(3);
+  combobox_output->setCurrentIndex(1);
+  EXPECT_TRUE(widget_exclusive_mode->isEnabled());
+  EXPECT_FALSE(checkbox_exclusive_mode->isChecked());
+
+}
+
 // The options remembered before the dialog was cancelled are not used when the settings are loaded again.
 TEST_F(BackendSettingsPageTest, FadingOptionsAreLoadedAfterHWDevice) {
 
@@ -372,6 +429,65 @@ TEST_F(BackendSettingsPageTest, FadingOptionsAreLoadedAfterHWDevice) {
   page_->Load();
   EXPECT_TRUE(FadingEnabled());
   EXPECT_EQ(QList<bool>() << false << true << false, FadingOptions());
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
+
+}
+
+// Regression test: the normalization selected before the dialog was cancelled was still selected when the settings were loaded again without normalization, and was saved with the next change.
+TEST_F(BackendSettingsPageTest, CancelledNormalizationIsNotKept) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const QStringList normalizations = QStringList() << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+  for (const QString &normalization : normalizations) {
+    SaveNormalization(false, false);
+    page_->Load();
+    page_->findChild<QRadioButton*>(normalization)->click();
+    ASSERT_EQ(normalization, Normalization());
+    page_->Reject();
+
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_no_audio_normalization"_s, Normalization());
+
+    page_->findChild<QCheckBox*>(u"checkbox_bs2b"_s)->toggle();
+    page_->Accept();
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    EXPECT_FALSE(s.value(BackendSettings::kRgEnabled).toBool());
+    EXPECT_FALSE(s.value(BackendSettings::kEBUR128LoudnessNormalization).toBool());
+    s.endGroup();
+  }
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
+
+}
+
+// The saved normalization is selected again after another one, or none, was selected and the dialog was cancelled.
+TEST_F(BackendSettingsPageTest, SavedNormalizationIsLoaded) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const QStringList normalizations = QStringList() << u"radiobutton_no_audio_normalization"_s << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+  for (const QString &normalization : normalizations) {
+    SaveNormalization(true, false);
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_replaygain"_s, Normalization());
+    page_->findChild<QRadioButton*>(normalization)->click();
+    page_->Reject();
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_replaygain"_s, Normalization());
+
+    SaveNormalization(false, true);
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_ebur128_loudness_normalization"_s, Normalization());
+    page_->findChild<QRadioButton*>(normalization)->click();
+    page_->Reject();
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_ebur128_loudness_normalization"_s, Normalization());
+  }
 
   Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
 

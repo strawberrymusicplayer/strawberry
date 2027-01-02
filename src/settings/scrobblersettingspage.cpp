@@ -21,7 +21,6 @@
 #include "ui_scrobblersettingspage.h"
 
 #include <QObject>
-#include <QMessageBox>
 #include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -175,10 +174,10 @@ void ScrobblerSettingsPage::Save() {
   Settings s;
 
   s.beginGroup(kSettingsGroup);
-  s.setValue(kEnabled, ui_->checkbox_enable->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kEnabled), ui_->checkbox_enable);
   s.setValue(kScrobbleButton, ui_->checkbox_scrobble_button->isChecked());
   s.setValue(kLoveButton, ui_->checkbox_love_button->isChecked());
-  s.setValue(kOffline, ui_->checkbox_offline->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kOffline), ui_->checkbox_offline);
   s.setValue(kSubmit, ui_->spinbox_submit->value());
   s.setValue(kAlbumArtist, ui_->checkbox_albumartist->isChecked());
   s.setValue(kShowErrorDialog, ui_->checkbox_show_error_dialog->isChecked());
@@ -254,7 +253,7 @@ void ScrobblerSettingsPage::LastFM_AuthenticationComplete(const bool success, co
   lastfm_waiting_for_auth_ = false;
 
   if (!success && !error.isEmpty() && window()->isVisible()) {
-    QMessageBox::warning(this, u"Authentication failed"_s, error);
+    ShowError(u"Authentication failed"_s, error);
   }
 
   LastFM_RefreshControls(success);
@@ -295,7 +294,7 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
   listenbrainz_waiting_for_auth_ = false;
 
   if (!success && window()->isVisible()) {
-    QMessageBox::warning(this, u"Authentication failed"_s, error);
+    ShowError(u"Authentication failed"_s, error);
   }
 
   ListenBrainz_RefreshControls(success);

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,6 +48,7 @@
 
 #include "core/iconloader.h"
 #include "settings/settings.h"
+#include "utilities/screenutils.h"
 #include "playlist.h"
 #include "playlistbackend.h"
 #include "playlistlistview.h"
@@ -441,7 +442,7 @@ void PlaylistListContainer::CopySongsToDevice(const QString &playlist_name, cons
   organize_dialog_->SetCopy(true);
   organize_dialog_->SetPlaylist(playlist_name);
   if (organize_dialog_->SetSongs(songs)) {
-    organize_dialog_->show();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();

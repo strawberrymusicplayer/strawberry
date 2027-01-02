@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 
 #include <QObject>
 #include <QList>
+#include <QString>
 #include <QUrl>
 
 #include "radioservice.h"
@@ -42,12 +43,15 @@ class SomaFMService : public RadioService {
   QUrl Homepage() override;
   QUrl Donate() override;
 
+  void ReloadSettings() override;
+
   void Abort();
 
  public Q_SLOTS:
   void GetChannels() override;
 
  private:
+  static QString SavedQuality();
   void GetStreamUrl(const int task_id, const RadioChannel &channel);
 
  private Q_SLOTS:
@@ -58,6 +62,7 @@ class SomaFMService : public RadioService {
   QList<QNetworkReply*> replies_;
   RadioChannelList channels_;
   int task_id_;
+  QString quality_;
 };
 
 #endif  // SOMAFMSERVICE_H

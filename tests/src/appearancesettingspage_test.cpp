@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,6 +28,7 @@
 #include <QColor>
 #include <QPalette>
 #include <QStyle>
+#include <QCheckBox>
 #include <QPushButton>
 #include <QRadioButton>
 
@@ -199,6 +200,47 @@ TEST_F(AppearanceSettingsPageTest, ResetColorsUsesCurrentSystemColors) {
   AppearanceSettingsPage page(nullptr, appearance_);
   ASSERT_NO_FATAL_FAILURE(ResetColors(&page));
   EXPECT_EQ(current_window_color, QApplication::palette().color(QPalette::Window));
+
+}
+
+// Regression test: "Do not cut" was enabled when "Stretch" was turned on with "Keep aspect ratio" off, it's only used when both are on.
+TEST_F(AppearanceSettingsPageTest, DoNotCutIsOnlyEnabledWithStretchAndKeepAspectRatio) {
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  QCheckBox *checkbox_stretch = page.findChild<QCheckBox*>(u"checkbox_background_image_stretch"_s);
+  QCheckBox *checkbox_keep_aspect_ratio = page.findChild<QCheckBox*>(u"checkbox_background_image_keep_aspect_ratio"_s);
+  QCheckBox *checkbox_do_not_cut = page.findChild<QCheckBox*>(u"checkbox_background_image_do_not_cut"_s);
+  QRadioButton *radiobutton_album_cover = page.findChild<QRadioButton*>(u"use_album_cover_background"_s);
+  ASSERT_NE(nullptr, checkbox_stretch);
+  ASSERT_NE(nullptr, checkbox_keep_aspect_ratio);
+  ASSERT_NE(nullptr, checkbox_do_not_cut);
+  ASSERT_NE(nullptr, radiobutton_album_cover);
+
+  // The options are only enabled with a background image.
+  radiobutton_album_cover->setChecked(true);
+  checkbox_stretch->setChecked(true);
+  checkbox_keep_aspect_ratio->setChecked(true);
+  EXPECT_TRUE(checkbox_do_not_cut->isEnabled());
+
+  checkbox_keep_aspect_ratio->setChecked(false);
+  EXPECT_FALSE(checkbox_do_not_cut->isEnabled());
+
+  checkbox_stretch->setChecked(false);
+  EXPECT_FALSE(checkbox_do_not_cut->isEnabled());
+  checkbox_stretch->setChecked(true);
+  EXPECT_TRUE(checkbox_keep_aspect_ratio->isEnabled());
+  EXPECT_FALSE(checkbox_do_not_cut->isEnabled());
+
+  checkbox_keep_aspect_ratio->setChecked(true);
+  EXPECT_TRUE(checkbox_do_not_cut->isEnabled());
+
+  // It's the same when the saved settings are loaded.
+  for (const bool keep_aspect_ratio : {false, true}) {
+    checkbox_keep_aspect_ratio->setChecked(keep_aspect_ratio);
+    page.Save();
+    page.Load();
+    EXPECT_EQ(keep_aspect_ratio, checkbox_do_not_cut->isEnabled());
+  }
 
 }
 

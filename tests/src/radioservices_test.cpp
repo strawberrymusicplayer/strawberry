@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,10 +21,13 @@
 
 #include <memory>
 #include <algorithm>
+#include <cstring>
 
 #include "gtest_include.h"
 
+#include <QObject>
 #include <QList>
+#include <QByteArray>
 #include <QMimeData>
 #include <QVariant>
 #include <QString>
@@ -41,11 +44,17 @@
 #include <QSortFilterProxyModel>
 #include <QSqlDatabase>
 #include <QCoreApplication>
+#include <QIODevice>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
+#include "settings/settings.h"
+#include "constants/somafmsettings.h"
 #include "network/networkaccessmanager.h"
 #include "radios/radioservices.h"
 #include "radios/radioservice.h"
@@ -390,6 +399,128 @@ TEST(RadioModelTest, SetChannelsForgetsPendingCoversOfReplacedChannels) {
   // Another request is made for the new channel.
   static_cast<void>(model.data(model.index(0, 0, ServiceIndex(model, Song::Source::SomaFM)), Qt::DecorationRole));
   EXPECT_EQ(cover_id + 2, albumcover_loader->LoadImageAsync(options, QImage()));
+
+}
+
+// A finished reply with the data, or an error when there is no data.
+class FakeNetworkReply : public QNetworkReply {
+ public:
+  explicit FakeNetworkReply(const QNetworkRequest &network_request, const QByteArray &data, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
+    setRequest(network_request);
+    setUrl(network_request.url());
+    setOperation(QNetworkAccessManager::GetOperation);
+    open(QIODevice::ReadOnly);
+    if (data_.isEmpty()) {
+      setError(QNetworkReply::ContentNotFoundError, u"Not found"_s);
+    }
+    else {
+      setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+    }
+    setFinished(true);
+    QMetaObject::invokeMethod(this, &QNetworkReply::finished, Qt::QueuedConnection);
+  }
+
+  void abort() override {}
+
+  qint64 bytesAvailable() const override { return data_.size() - pos_ + QNetworkReply::bytesAvailable(); }
+
+ protected:
+  qint64 readData(char *data, const qint64 maxlen) override {
+    const qint64 len = std::min(maxlen, data_.size() - pos_);
+    if (len <= 0) return -1;
+    memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
+    pos_ += len;
+    return len;
+  }
+
+ private:
+  const QByteArray data_;
+  qint64 pos_;
+};
+
+// Has one SomaFM channel with two qualities, other services can't be reached.
+class SomaFMNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QList<QUrl> urls;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+    const QUrl url = network_request.url();
+    urls << url;
+    QByteArray data;
+    if (url.path() == "/channels.json"_L1) {
+      data = R"({"channels": [{"title": "Channel", "image": "https://somafm.example/image.png", "playlists": [{"url": "https://somafm.example/highest.pls", "format": "aac", "quality": "highest"}, {"url": "https://somafm.example/low.pls", "format": "aac", "quality": "low"}]}]})";
+    }
+    else if (url.host() == "somafm.example"_L1) {
+      data = "[playlist]\nnumberofentries=1\nFile1=https://stream.example" + url.path().chopped(4).toUtf8() + "\nTitle1=Channel\nLength1=-1\nVersion=2\n";
+    }
+    return new FakeNetworkReply(network_request, data, this);
+  }
+};
+
+class SomaFMQualityTest : public ::testing::Test {
+ protected:
+  SomaFMQualityTest() : network_(make_shared<SomaFMNetworkAccessManager>()), radio_services_(make_shared<TaskManager>(), network_, make_shared<MemoryDatabase>(nullptr), nullptr) {}
+
+  void SetUp() override {
+    RemoveSettings();
+    QObject::connect(&*radio_services_.radio_backend(), &RadioBackend::NewChannels, &context_, [this](const RadioChannelList &channels) { channels_ = channels; });
+  }
+  void TearDown() override { RemoveSettings(); }
+
+  static void RemoveSettings() { Settings().remove(QLatin1String(SomaFMSettings::kSettingsGroup)); }
+
+  static void SaveQuality(const QString &quality) {
+    Settings s;
+    s.beginGroup(QLatin1String(SomaFMSettings::kSettingsGroup));
+    s.setValue(QLatin1String(SomaFMSettings::kQuality), quality);
+    s.endGroup();
+  }
+
+  // Waits until the only stored channel has the URL.
+  bool WaitForStoredUrl(const QString &url) const {
+    return QTest::qWaitFor([this, url]() { return channels_.count() == 1 && channels_.constFirst().url == QUrl(url); }, 2000);
+  }
+
+  QObject context_;
+  SharedPtr<SomaFMNetworkAccessManager> network_;
+  RadioServices radio_services_;
+  RadioChannelList channels_;
+};
+
+// Regression test: the quality was only used when the channels were refreshed, so the stored channels kept the streams of the old quality when it was changed.
+TEST_F(SomaFMQualityTest, ChangedQualityIsUsedForStoredChannels) {
+
+  radio_services_.RefreshChannels();
+  ASSERT_TRUE(WaitForStoredUrl(u"https://stream.example/highest"_s));
+
+  // Nothing is requested when other settings were changed.
+  network_->urls.clear();
+  SaveQuality(u"highest"_s);
+  radio_services_.ReloadSettings();
+  QTest::qWait(50);
+  EXPECT_TRUE(network_->urls.isEmpty());
+
+  // Only the channels of SomaFM are requested.
+  SaveQuality(u"low"_s);
+  radio_services_.ReloadSettings();
+  EXPECT_TRUE(WaitForStoredUrl(u"https://stream.example/low"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://somafm.com/channels.json"_s) << QUrl(u"https://somafm.example/low.pls"_s), network_->urls);
+
+}
+
+// The channels of all the services are requested when the radio view is shown and no channels are stored, so the channels of only one service must not be stored before that.
+TEST_F(SomaFMQualityTest, ChangedQualityDoesNotRequestChannelsWhenNoneAreStored) {
+
+  SaveQuality(u"low"_s);
+  radio_services_.ReloadSettings();
+  QTest::qWait(50);
+  EXPECT_TRUE(network_->urls.isEmpty());
+
+  radio_services_.GetChannels();
+  EXPECT_TRUE(WaitForStoredUrl(u"https://stream.example/low"_s));
 
 }
 

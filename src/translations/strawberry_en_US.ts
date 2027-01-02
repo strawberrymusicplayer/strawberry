@@ -3450,6 +3450,14 @@ Do you want to continue?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 needs authentication.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 does not need authentication.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No provider selected.</source>
         <translation type="unfinished"></translation>
     </message>

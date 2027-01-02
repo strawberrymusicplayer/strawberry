@@ -3380,6 +3380,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Вход</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 требует аутентификации.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 не требует аутентификации.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Поставщик не выбран.</translation>
     </message>

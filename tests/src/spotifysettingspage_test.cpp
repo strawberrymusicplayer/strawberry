@@ -31,7 +31,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -39,6 +41,7 @@
 #include <QWidget>
 
 #include "test_utils.h"
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
@@ -178,6 +181,17 @@ TEST_F(SpotifySettingsPageTest, LoginButtonIsEnabledAfterLoginWithoutCredentials
   EXPECT_EQ(1, messageboxes);
   EXPECT_TRUE(url_handler_.urls().isEmpty());
   EXPECT_TRUE(button_login_->isEnabled());
+
+}
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(SpotifySettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT service_->LoginFailure(error);
+  EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
 
 }
 

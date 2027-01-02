@@ -35,8 +35,10 @@
 #include <QSslConfiguration>
 #include <QSslSocket>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
@@ -212,5 +214,22 @@ TEST_P(PlexSettingsPageVerifyCertificateTest, TestUsesShownOption) {
 }
 
 INSTANTIATE_TEST_SUITE_P(VerifyCertificate, PlexSettingsPageVerifyCertificateTest, ::testing::Bool());
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(PlexSettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  const SharedPtr<PlexService> service = make_shared<PlexService>(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<FakeNetworkAccessManager>(), make_shared<UrlHandlers>(), make_shared<AlbumCoverLoader>(nullptr));
+  const SharedPtr<StreamingServices> streaming_services = make_shared<StreamingServices>();
+  streaming_services->AddService(service);
+  PlexSettingsPage page(nullptr, streaming_services);
+  page.show();
+
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT service->LoginFailure(error);
+  EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
+
+}
 
 }  // namespace

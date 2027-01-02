@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,6 +33,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QVariant>
 
 #include "core/song.h"
@@ -43,6 +44,7 @@
 #include "transcoder/transcoderoptionsinterface.h"
 #include "transcoder/transcoderoptionsasf.h"
 #include "transcoder/transcoderoptionsaac.h"
+#include "transcoder/transcoderoptionsmp3.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -636,6 +638,42 @@ TEST(TranscoderOptionsTest, MP3QualityIsClampedToEncoderRange) {
   g_object_get(encoder, "quality", &quality, nullptr);
   EXPECT_FLOAT_EQ(G_PARAM_SPEC_FLOAT(property)->maximum, quality);
   gst_object_unref(encoder);
+
+  Settings().remove(u"Transcoder"_s);
+
+}
+
+// Regression test: the quality was truncated when it was set on the slider, which set the lower value on the spin box again, so 2.3 was changed to 2.29 and 1.16 to 1.12.
+TEST(TranscoderOptionsTest, MP3QualityIsKept) {
+
+  Settings().remove(u"Transcoder"_s);
+
+  TranscoderOptionsMP3 options;
+  options.Load();
+  QDoubleSpinBox *spinbox = options.findChild<QDoubleSpinBox*>(u"quality_spinbox"_s);
+  QSlider *slider = options.findChild<QSlider*>(u"quality_slider"_s);
+  ASSERT_NE(nullptr, spinbox);
+  ASSERT_NE(nullptr, slider);
+
+  for (int i = 0; i <= 1000; ++i) {
+    const double quality = i / 100.0;
+    spinbox->setValue(quality);
+    EXPECT_DOUBLE_EQ(quality, spinbox->value());
+    EXPECT_EQ(i, slider->value());
+  }
+  for (int i = 0; i <= 1000; ++i) {
+    slider->setValue(i);
+    EXPECT_DOUBLE_EQ(i / 100.0, spinbox->value());
+    EXPECT_EQ(i, slider->value());
+  }
+
+  // The saved quality is the same after it's loaded.
+  spinbox->setValue(1.16);
+  options.Save();
+  EXPECT_DOUBLE_EQ(1.16, Settings().value(u"Transcoder/lamemp3enc/quality"_s).toDouble());
+  TranscoderOptionsMP3 loaded_options;
+  loaded_options.Load();
+  EXPECT_DOUBLE_EQ(1.16, loaded_options.findChild<QDoubleSpinBox*>(u"quality_spinbox"_s)->value());
 
   Settings().remove(u"Transcoder"_s);
 

@@ -3380,6 +3380,14 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
       <translation>Iníciar Sessão</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 precisa de autenticação.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 não precisa de autenticação.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Nenhum provedor selecionado.</translation>
     </message>

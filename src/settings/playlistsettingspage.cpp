@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -72,20 +72,7 @@ void PlaylistSettingsPage::Load() {
   ui_->checkbox_playlist_clear->setChecked(s.value(kPlaylistClear, kDefaultPlaylistClear).toBool());
   ui_->checkbox_auto_sort->setChecked(s.value(kAutoSort, kDefaultAutoSort).toBool());
 
-  const PathType path_type = static_cast<PathType>(s.value(kPathType, static_cast<int>(kDefaultPathType)).toInt());
-  switch (path_type) {
-    case PathType::Automatic:
-      ui_->radiobutton_automaticpath->setChecked(true);
-      break;
-    case PathType::Absolute:
-      ui_->radiobutton_absolutepath->setChecked(true);
-      break;
-    case PathType::Relative:
-      ui_->radiobutton_relativepath->setChecked(true);
-      break;
-    case PathType::Ask_User:
-      ui_->radiobutton_askpath->setChecked(true);
-  }
+  LoadPathType(s);
 
   ui_->checkbox_editmetadatainline->setChecked(s.value(kEditMetadataInline, kDefaultEditMetadataInline).toBool());
   ui_->checkbox_writemetadata->setChecked(s.value(kWriteMetadata, kDefaultWriteMetadata).toBool());
@@ -103,6 +90,26 @@ void PlaylistSettingsPage::Load() {
 
 }
 
+void PlaylistSettingsPage::LoadPathType(const Settings &s) {
+
+  const PathType path_type = static_cast<PathType>(s.value(kPathType, static_cast<int>(kDefaultPathType)).toInt());
+  switch (path_type) {
+    case PathType::Automatic:
+      ui_->radiobutton_automaticpath->setChecked(true);
+      break;
+    case PathType::Absolute:
+      ui_->radiobutton_absolutepath->setChecked(true);
+      break;
+    case PathType::Relative:
+      ui_->radiobutton_relativepath->setChecked(true);
+      break;
+    case PathType::Ask_User:
+      ui_->radiobutton_askpath->setChecked(true);
+  }
+
+}
+
+// The path type can also be changed when saving a playlist while the settings dialog is open, so it's only saved when it was changed on the page, see SaveSharedCheckBox().
 void PlaylistSettingsPage::Save() {
 
   PathType path_type = PathType::Automatic;
@@ -118,6 +125,7 @@ void PlaylistSettingsPage::Save() {
   else if (ui_->radiobutton_askpath->isChecked()) {
     path_type = PathType::Ask_User;
   }
+  const bool path_type_changed = IsWidgetChanged(ui_->radiobutton_automaticpath) || IsWidgetChanged(ui_->radiobutton_absolutepath) || IsWidgetChanged(ui_->radiobutton_relativepath) || IsWidgetChanged(ui_->radiobutton_askpath);
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -125,14 +133,19 @@ void PlaylistSettingsPage::Save() {
   s.setValue(kShowBars, ui_->checkbox_barscurrenttrack->isChecked());
   s.setValue(kGlowEffect, ui_->checkbox_glowcurrenttrack->isChecked());
   s.setValue(kShowExplicit, ui_->checkbox_show_explicit->isChecked());
-  s.setValue(kWarnClosePlaylist, ui_->checkbox_warncloseplaylist->isChecked());
+  SaveSharedCheckBox(s, QLatin1String(kWarnClosePlaylist), ui_->checkbox_warncloseplaylist);
   s.setValue(kContinueOnError, ui_->checkbox_continueonerror->isChecked());
   s.setValue(kGreyoutSongsStartup, ui_->checkbox_greyout_songs_startup->isChecked());
   s.setValue(kGreyoutSongsPlay, ui_->checkbox_greyout_songs_play->isChecked());
   s.setValue(kSelectTrack, ui_->checkbox_select_track->isChecked());
   s.setValue(kShowToolbar, ui_->checkbox_show_toolbar->isChecked());
   s.setValue(kPlaylistClear, ui_->checkbox_playlist_clear->isChecked());
-  s.setValue(kPathType, static_cast<int>(path_type));
+  if (path_type_changed || !s.contains(kPathType)) {
+    s.setValue(kPathType, static_cast<int>(path_type));
+  }
+  else {
+    LoadPathType(s);
+  }
   s.setValue(kEditMetadataInline, ui_->checkbox_editmetadatainline->isChecked());
   s.setValue(kWriteMetadata, ui_->checkbox_writemetadata->isChecked());
   s.setValue(kDeleteFiles, ui_->checkbox_delete_files->isChecked());

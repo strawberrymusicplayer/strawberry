@@ -72,6 +72,7 @@ class BackendSettingsPage : public SettingsPage {
  private:
   void Load_Output(QString output, QVariant device);
   void Load_Device(const QString &output, const QVariant &device);
+  void UpdateExclusiveMode(const QString &output);
 #ifdef HAVE_ALSA
   void SwitchALSADevices(const ALSAPluginType alsa_plugin_type);
 #endif
@@ -91,6 +92,9 @@ class BackendSettingsPage : public SettingsPage {
   bool disabled_fadeout_stop_;
   bool disabled_fadeout_cross_;
   bool disabled_fadeout_auto_;
+
+  bool exclusive_mode_disabled_;
+  bool disabled_exclusive_mode_;
 
   QString output_current_;
   QVariant device_current_;

@@ -3380,6 +3380,14 @@ Jos vastaavia tiedostoja ei löydy, Strawberry käyttää suurinta kansiossa ole
       <translation>Kirjaudu sisään</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 vaatii tunnistautumisen.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 ei vaadi tunnistautumista.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation type="unfinished">No provider selected.</translation>
     </message>
