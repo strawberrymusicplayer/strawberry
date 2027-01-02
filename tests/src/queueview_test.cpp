@@ -22,6 +22,12 @@
 #include "gtest_include.h"
 
 #include <QObject>
+#include <QMimeData>
+#include <QRect>
+#include <QPoint>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QWidget>
 #include <QAction>
 #include <QCoreApplication>
@@ -41,6 +47,7 @@
 #include <QUrl>
 #include <QTest>
 
+#include "includes/scoped_ptr.h"
 #include "core/song.h"
 #include "playlist/playlist.h"
 #include "queue/queue.h"
@@ -414,6 +421,62 @@ TEST(QueueViewTest, ButtonsAreUpdatedOnceWhenRemovingSongs) {
   EXPECT_TRUE(clear->isEnabled());
   queue->TakeNext();
   EXPECT_FALSE(clear->isEnabled());
+
+}
+
+// Regression test: songs dragged in the queue were not accepted, because the playlist was asked instead of the queue, so the queue couldn't be reordered by dragging.
+TEST(QueueViewTest, SongsCanBeReorderedByDragging) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"1"_s) << MakeSong(u"2"_s) << MakeSong(u"3"_s) << MakeSong(u"4"_s));
+  Queue *queue = playlist.queue();
+  QModelIndexList indexes;
+  for (int i = 0; i < 4; ++i) indexes << playlist.index(i, 0);
+  queue->ToggleTracks(indexes);
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  queue_view.resize(400, 400);
+  queue_view.show();
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+
+  // The event is only accepted if the songs can be dropped there, without that there is no drop.
+  const auto drag = [queue_list](const QMimeData *data, const QPoint pos) {
+    QDragEnterEvent enter_event(pos, Qt::MoveAction, data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(queue_list->viewport(), &enter_event);
+    QDragMoveEvent move_event(pos, Qt::MoveAction, data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(queue_list->viewport(), &move_event);
+    if (!enter_event.isAccepted() || !move_event.isAccepted()) return false;
+    QDropEvent drop_event(pos, Qt::MoveAction, data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(queue_list->viewport(), &drop_event);
+    return true;
+  };
+  const auto source_rows = [queue]() {
+    QList<int> rows;
+    for (int i = 0; i < queue->rowCount(); ++i) rows << queue->mapToSource(queue->index(i, 0)).row();
+    return rows;
+  };
+
+  // The first song to between the third and the fourth.
+  ScopedPtr<QMimeData> data(queue->mimeData(QModelIndexList() << queue->index(0, 0)));
+  const QRect third_rect = queue_list->visualRect(queue->index(2, 0));
+  EXPECT_TRUE(drag(&*data, QPoint(third_rect.center().x(), third_rect.bottom())));
+  EXPECT_EQ(QList<int>() << 1 << 2 << 0 << 3, source_rows());
+
+  // The first song to the empty area below the songs.
+  data.reset(queue->mimeData(QModelIndexList() << queue->index(0, 0)));
+  const QRect last_rect = queue_list->visualRect(queue->index(3, 0));
+  EXPECT_TRUE(drag(&*data, QPoint(last_rect.center().x(), last_rect.bottom() + 20)));
+  EXPECT_EQ(QList<int>() << 2 << 0 << 3 << 1, source_rows());
+
+  // Songs from the playlist can still be dropped, other data can't.
+  playlist.InsertSongs(SongList() << MakeSong(u"5"_s));
+  data.reset(playlist.mimeData(QModelIndexList() << playlist.index(4, 0)));
+  EXPECT_TRUE(drag(&*data, QPoint(last_rect.center().x(), last_rect.bottom() + 40)));
+  EXPECT_EQ(QList<int>() << 2 << 0 << 3 << 1 << 4, source_rows());
+  data.reset(new QMimeData);
+  data->setText(u"text"_s);
+  EXPECT_FALSE(drag(&*data, QPoint(last_rect.center().x(), last_rect.bottom())));
 
 }
 

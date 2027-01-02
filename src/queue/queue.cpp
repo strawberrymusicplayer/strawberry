@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -444,6 +444,11 @@ QMimeData *Queue::mimeData(const QModelIndexList &indexes) const {
 
   return data;
 
+}
+
+// The proxy model asks the playlist by default, which doesn't accept tracks dragged from the queue.
+bool Queue::canDropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent_index) const {
+  return QAbstractItemModel::canDropMimeData(data, action, row, column, parent_index);
 }
 
 bool Queue::dropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent_index) {
