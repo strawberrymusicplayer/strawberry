@@ -247,11 +247,16 @@ void Mpris2::EmitNotification(const QString &name, const QVariant &value) {
 
 void Mpris2::EmitNotification(const QString &name, const QVariant &value, const QString &mprisEntity) {
 
-  QDBusMessage msg = QDBusMessage::createSignal(QLatin1String(kMprisObjectPath), QLatin1String(kFreedesktopPath), u"PropertiesChanged"_s);
   QVariantMap map;
   map.insert(name, value);
-  const QVariantList args = QVariantList() << mprisEntity << map << QStringList();
-  msg.setArguments(args);
+  EmitPropertiesChanged(mprisEntity, map, QStringList());
+
+}
+
+void Mpris2::EmitPropertiesChanged(const QString &mprisEntity, const QVariantMap &changed_properties, const QStringList &invalidated_properties) {
+
+  QDBusMessage msg = QDBusMessage::createSignal(QLatin1String(kMprisObjectPath), QLatin1String(kFreedesktopPath), u"PropertiesChanged"_s);
+  msg.setArguments(QVariantList() << mprisEntity << changed_properties << invalidated_properties);
   QDBusConnection::sessionBus().send(msg);
 
 }
@@ -548,6 +553,7 @@ void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &tra
 
 }
 
+// The tracks property is only reported as changed without the new value, as described in the MPRIS specification.
 void Mpris2::EmitTrackListReplaced() {
 
   const Track_Ids track_ids = Tracks();
@@ -559,6 +565,7 @@ void Mpris2::EmitTrackListReplaced() {
 
   last_track_ids_ = track_ids;
 
+  EmitPropertiesChanged(u"org.mpris.MediaPlayer2.TrackList"_s, QVariantMap(), QStringList() << u"Tracks"_s);
   Q_EMIT TrackListReplaced(track_ids, current_track_path);
 
 }

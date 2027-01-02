@@ -239,6 +239,7 @@ class Mpris2 : public QObject {
   void EmitNotification(const QString &name);
   void EmitNotification(const QString &name, const QVariant &value);
   void EmitNotification(const QString &name, const QVariant &value, const QString &mprisEntity);
+  void EmitPropertiesChanged(const QString &mprisEntity, const QVariantMap &changed_properties, const QStringList &invalidated_properties);
 
   QString PlaybackStatus(EngineBase::State state) const;
 

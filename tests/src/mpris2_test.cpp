@@ -261,12 +261,14 @@ class PropertiesReceiver : public QObject {
   QDBusConnection connection_;
   bool connected_ = false;
   QVariantMap properties_;
+  QStringList invalidated_properties_;
 
  public Q_SLOTS:
   void PropertiesChanged(const QString &interface_name, const QVariantMap &changed_properties, const QStringList &invalidated_properties) {
-    Q_UNUSED(interface_name)
-    Q_UNUSED(invalidated_properties)
     properties_.insert(changed_properties);
+    for (const QString &invalidated_property : invalidated_properties) {
+      invalidated_properties_ << interface_name + u'.' + invalidated_property;
+    }
   }
 };
 
@@ -647,6 +649,28 @@ TEST_F(Mpris2PlayerTest, CanGoPreviousAfterRestartingFirstSong) {
   SetPreviousBehaviour(BehaviourSettings::PreviousBehaviour::Restart);
   player_->Stop();
   EXPECT_FALSE(mpris2_->CanGoPrevious());
+
+}
+
+// Regression test: the tracks property was not reported as changed, so clients which store the properties had the old tracks.
+TEST_F(Mpris2PlayerTest, TracksPropertyIsInvalidatedWhenItChanges) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->active()->InsertSongs(SongList() << song);
+  EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return !receiver.invalidated_properties_.isEmpty(); }, 10000));
+  QTest::qWait(100);
+  EXPECT_EQ(QStringList() << u"org.mpris.MediaPlayer2.TrackList.Tracks"_s, receiver.invalidated_properties_);
+  EXPECT_FALSE(receiver.properties_.contains(u"Tracks"_s));
 
 }
 
