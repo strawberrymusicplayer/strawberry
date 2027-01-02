@@ -142,6 +142,7 @@ void BackendSettingsPage::Load() {
   configloaded_ = false;
   fading_disabled_ = false;
   exclusive_mode_disabled_ = false;
+  output_devices_.clear();
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -291,6 +292,8 @@ void BackendSettingsPage::Load_Output(QString output, QVariant device) {
 void BackendSettingsPage::Load_Device(const QString &output, const QVariant &device) {
 
   int devices = 0;
+
+  device_output_ = output;
 
   ui_->combobox_device->clear();
   ui_->lineedit_device->clear();
@@ -465,6 +468,7 @@ void BackendSettingsPage::Save() {
 
 }
 
+// The device of the previous output is remembered, so it's restored when the output is selected again.
 void BackendSettingsPage::OutputChanged(const int index) {
 
   if (!configloaded_) return;
@@ -473,7 +477,8 @@ void BackendSettingsPage::OutputChanged(const int index) {
 
   UpdateExclusiveMode(output.name);
 
-  Load_Device(output.name, QVariant());
+  output_devices_[device_output_] = CurrentDevice();
+  Load_Device(output.name, output_devices_.value(output.name));
 
 }
 

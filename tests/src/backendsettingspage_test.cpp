@@ -27,6 +27,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QList>
+#include <QPair>
 #include <QListView>
 #include <QRadioButton>
 #include <QString>
@@ -439,6 +440,71 @@ TEST_F(BackendSettingsPageTest, UnavailableDeviceIsKept) {
     combobox_device_->setCurrentIndex(index);
     EXPECT_EQ(device, CurrentDevice());
   }
+
+}
+
+// Regression test: the device was lost when another output was selected, and the previous output again.
+TEST_F(BackendSettingsPageTest, SwitchingOutputKeepsDevice) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QComboBox *combobox_output = page_->findChild<QComboBox*>(u"combobox_output"_s);
+  ASSERT_NE(nullptr, combobox_output);
+
+  const QString other_output = u"pulsesink"_s;
+  const QString other_device = u"alsa_output.test"_s;
+
+  const QList<QPair<QString, QVariant>> devices = QList<QPair<QString, QVariant>>() << qMakePair(QLatin1String(GstEngine::kALSASink), QVariant(u"plughw:0,0"_s)) << qMakePair(u"wasapi2sink"_s, QVariant(u"{device}"_s)) << qMakePair(u"osxaudiosink"_s, QVariant(42U));
+  for (const QPair<QString, QVariant> &device : devices) {
+    SCOPED_TRACE(device.first.toStdString());
+    page_->Load();
+    LoadDevice(device.first, device.second);
+    combobox_output->addItem(other_output, QVariant::fromValue(EngineBase::OutputDetails{other_output, other_output, QString()}));
+    ASSERT_EQ(device.second, CurrentDevice());
+
+    // The device of an output is not used for another output.
+    combobox_output->setCurrentIndex(1);
+    EXPECT_TRUE(CurrentDevice().toString().isEmpty());
+    lineedit_device_->setText(other_device);
+    ASSERT_EQ(QVariant(other_device), CurrentDevice());
+
+    combobox_output->setCurrentIndex(0);
+    EXPECT_EQ(device.second, CurrentDevice());
+    combobox_output->setCurrentIndex(1);
+    EXPECT_EQ(QVariant(other_device), CurrentDevice());
+
+    // Selecting no device is remembered too.
+    combobox_device_->setCurrentIndex(0);
+    ASSERT_TRUE(CurrentDevice().toString().isEmpty());
+    combobox_output->setCurrentIndex(0);
+    combobox_output->setCurrentIndex(1);
+    EXPECT_TRUE(CurrentDevice().toString().isEmpty());
+  }
+
+}
+
+// The devices selected before the dialog was cancelled are not used after the settings are loaded again.
+TEST_F(BackendSettingsPageTest, CancelledDeviceIsNotKept) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QComboBox *combobox_output = page_->findChild<QComboBox*>(u"combobox_output"_s);
+  ASSERT_NE(nullptr, combobox_output);
+
+  const QString pulse_output = u"pulsesink"_s;
+  LoadDevice(pulse_output, QVariant());
+  combobox_output->addItem(u"wasapi2sink"_s, QVariant::fromValue(EngineBase::OutputDetails{u"wasapi2sink"_s, u"wasapi2sink"_s, QString()}));
+  lineedit_device_->setText(u"alsa_output.test"_s);
+  combobox_output->setCurrentIndex(1);
+
+  page_->Reject();
+  page_->Load();
+  LoadDevice(u"wasapi2sink"_s, QVariant());
+  combobox_output->addItem(pulse_output, QVariant::fromValue(EngineBase::OutputDetails{pulse_output, pulse_output, QString()}));
+  combobox_output->setCurrentIndex(1);
+  EXPECT_TRUE(CurrentDevice().toString().isEmpty());
 
 }
 

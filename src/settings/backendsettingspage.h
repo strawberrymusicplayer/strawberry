@@ -23,6 +23,7 @@
 #include "config.h"
 
 #include <QObject>
+#include <QMap>
 #include <QVariant>
 #include <QString>
 
@@ -98,6 +99,9 @@ class BackendSettingsPage : public SettingsPage {
 
   QString output_current_;
   QVariant device_current_;
+
+  QString device_output_;
+  QMap<QString, QVariant> output_devices_;
 };
 
 #endif  // BACKENDSETTINGSPAGE_H
