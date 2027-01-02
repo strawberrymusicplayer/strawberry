@@ -194,7 +194,6 @@ void ContextSettingsPage::Save() {
   s.setValue(kSongLyrics, ui_->checkbox_song_lyrics->isChecked());
   s.setValue(kSyncedLyrics, ui_->checkbox_synced_lyrics->isChecked());
   s.setValue(kSyncedLyricsClickToSeek, ui_->checkbox_synced_lyrics_click_to_seek->isChecked());
-  s.setValue(kSearchCover, ui_->checkbox_search_cover->isChecked());
   s.setValue(kSearchLyrics, ui_->checkbox_search_lyrics->isChecked());
   s.setValue(kSyncedLyricsBold, ui_->checkbox_synced_lyrics_bold->isChecked());
   s.setValue(kSyncedLyricsItalic, ui_->checkbox_synced_lyrics_italic->isChecked());

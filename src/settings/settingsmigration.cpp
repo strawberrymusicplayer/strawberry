@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -65,7 +65,6 @@ const RenamedKey kRenamedKeys[] = {
   {"Context", "TechnicalDataEnable", "technical_data_enable"},
   {"Context", "SongLyricsEnable", "song_lyrics_enable"},
   {"Context", "SyncedLyricsEnable", "synced_lyrics_enable"},
-  {"Context", "SearchCoverEnable", "search_cover_enable"},
   {"Context", "SearchLyricsEnable", "search_lyrics_enable"},
   {"OSD", "Behaviour", "behaviour"},
   {"OSD", "Timeout", "timeout"},
@@ -137,6 +136,8 @@ const RenamedKey kRenamedKeys[] = {
 const char *const kRemovedKeys[] = {
   "Backend/Engine",
   "Backend/engine",
+  "Context/SearchCoverEnable",
+  "Context/search_cover_enable",
   "Qobuz/username",
   "Qobuz/password",
   "Tidal/oauth",
