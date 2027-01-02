@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +20,7 @@
  */
 
 #include <QWidget>
+#include <QGroupBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSpinBox>
@@ -48,6 +49,7 @@ void SettingsPage::Init(QWidget *ui_widget) {
   ui_widget_ = ui_widget;
   changed_ = false;
 
+  groupboxes_.clear();
   checkboxes_.clear();
   radiobuttons_.clear();
   comboboxes_.clear();
@@ -58,7 +60,10 @@ void SettingsPage::Init(QWidget *ui_widget) {
 
   const QList<QWidget*> list = ui_widget_->findChildren<QWidget*>(QString(), Qt::FindChildrenRecursively);
   for (QWidget *w : list) {
-    if (QCheckBox *checkbox = qobject_cast<QCheckBox*>(w)) {
+    if (QGroupBox *groupbox = qobject_cast<QGroupBox*>(w)) {
+      if (groupbox->isCheckable()) groupboxes_ << qMakePair(groupbox, groupbox->isChecked());
+    }
+    else if (QCheckBox *checkbox = qobject_cast<QCheckBox*>(w)) {
       checkboxes_ << qMakePair(checkbox, checkbox->checkState());
     }
     else if (QRadioButton *radiobutton = qobject_cast<QRadioButton*>(w)) {
@@ -111,6 +116,11 @@ void SettingsPage::Apply() {
     changed_ = true;
   }
 
+  for (const QPair<QGroupBox*, bool> &groupbox : std::as_const(groupboxes_)) {
+    if (groupbox.first->isChecked() == groupbox.second) continue;
+    changed_ = true;
+    qLog(Info) << groupbox.first->objectName() << "is changed for" << windowTitle() << "settings.";
+  }
   for (const QPair<QCheckBox*, Qt::CheckState> &checkbox : std::as_const(checkboxes_)) {
     if (checkbox.first->checkState() == checkbox.second) continue;
     changed_ = true;
