@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,8 +52,8 @@ class SystemTrayIcon : public QObject {
   void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
   void ShowPopup(const QString&, const QString&, const int) {}
 
-  bool MuteEnabled() const { return false; }
-  void SetMuteEnabled(const bool) {}
+  bool MuteEnabled() const;
+  void SetMuteEnabled(const bool enabled);
   void MuteButtonStateChanged(const bool) {}
 
   void SetPlaying(bool enable_play_pause = false);
@@ -65,7 +65,7 @@ class SystemTrayIcon : public QObject {
 
   void SetProgress(const int percentage);
 
-  void LoveVisibilityChanged(const bool) {}
+  void LoveVisibilityChanged(const bool value);
   void LoveStateChanged(const bool) {}
 
  private:
