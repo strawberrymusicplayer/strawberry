@@ -23,14 +23,19 @@
 
 #include "gtest_include.h"
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QMetaObject>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVariant>
+#include <QWidget>
 
 #include "test_utils.h"
 #include "includes/shared_ptr.h"
@@ -100,6 +105,22 @@ class QobuzSettingsPageTest : public ::testing::Test {
     page_->findChild<QPushButton*>(u"button_login"_s)->click();
   }
 
+  // Finishes fetching the API credentials successfully and with an error, and returns how many message boxes were shown.
+  int FinishFetchingApiCredentials() const {
+    int messageboxes = 0;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&messageboxes]() {
+      QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!messagebox) return;
+      ++messageboxes;
+      messagebox->accept();
+    });
+    timer.start(10);
+    EXPECT_TRUE(QMetaObject::invokeMethod(&*page_, "ApiCredentialsFetched", Qt::DirectConnection, Q_ARG(QString, u"fetched_id"_s), Q_ARG(QString, u"fetched_secret"_s), Q_ARG(QString, u"login_id"_s), Q_ARG(QString, u"fetched_key"_s)));
+    EXPECT_TRUE(QMetaObject::invokeMethod(&*page_, "ApiCredentialsFetchError", Qt::DirectConnection, Q_ARG(QString, u"Error"_s)));
+    return messageboxes;
+  }
+
   TestUrlHandler url_handler_;
   SharedPtr<QobuzService> service_;
   SharedPtr<StreamingServices> streaming_services_;
@@ -128,6 +149,39 @@ TEST_F(QobuzSettingsPageTest, EnteredCredentialsAreKeptWhenCancelledAfterLogin) 
 
   // The other options are not saved by the login.
   EXPECT_EQ(kSavedSearchDelay, SavedValue(QobuzSettings::kSearchDelay).toInt());
+
+}
+
+// Regression test: a message box was shown when fetching the API credentials was finished after the dialog was closed.
+TEST_F(QobuzSettingsPageTest, NoMessageBoxWhenFetchingIsFinishedAfterCancel) {
+
+  page_->show();
+  page_->Reject();
+  page_->hide();
+  EXPECT_EQ(0, FinishFetchingApiCredentials());
+
+  // The fetched API credentials are not saved, and the button can be used again.
+  EXPECT_EQ(QString(), SavedValue(QobuzSettings::kAppId).toString());
+  EXPECT_TRUE(page_->findChild<QPushButton*>(u"button_fetch_api_credentials"_s)->isEnabled());
+  page_->Load();
+  EXPECT_EQ(QString(), page_->findChild<QLineEdit*>(u"app_id"_s)->text());
+
+}
+
+// The message box is also shown when another page of the dialog is selected.
+TEST_F(QobuzSettingsPageTest, MessageBoxWhenFetchingIsFinishedWhileDialogIsOpen) {
+
+  QWidget dialog;
+  page_->setParent(&dialog);
+  dialog.show();
+  page_->show();
+  EXPECT_EQ(2, FinishFetchingApiCredentials());
+  EXPECT_EQ(u"fetched_id"_s, page_->findChild<QLineEdit*>(u"app_id"_s)->text());
+
+  page_->hide();
+  EXPECT_EQ(2, FinishFetchingApiCredentials());
+
+  page_->setParent(nullptr);
 
 }
 
