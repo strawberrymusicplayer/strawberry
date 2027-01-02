@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -61,6 +61,7 @@ class RadioService : public QObject {
 
  Q_SIGNALS:
   void NewChannels(const RadioChannelList &channels = RadioChannelList());
+  void ChannelsOutdated();
 
  public Q_SLOTS:
   virtual void GetChannels() = 0;
