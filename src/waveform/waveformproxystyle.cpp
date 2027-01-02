@@ -38,6 +38,7 @@
 
 #include "settings/settings.h"
 #include "constants/waveformsettings.h"
+#include "utilities/colorutils.h"
 #include "waveform/waveformrenderer.h"
 #include "waveformproxystyle.h"
 
@@ -55,6 +56,7 @@ WaveformProxyStyle::WaveformProxyStyle(QSlider *slider, QObject *parent)
       slider_(slider),
       show_(false),
       color_(),
+      use_album_cover_color_(false),
       state_(State::WaveformOff),
       fade_timeline_(new QTimeLine(kFadeDurationMs, this)),
       waveform_pixmap_dirty_(true) {
@@ -80,12 +82,29 @@ void WaveformProxyStyle::ReloadSettings() {
   Settings s;
   s.beginGroup(WaveformSettings::kSettingsGroup);
   color_ = s.value(WaveformSettings::kColor).value<QColor>();
+  use_album_cover_color_ = s.value(WaveformSettings::kAlbumCoverColor, false).toBool();
   s.endGroup();
 
   // A color change requires a fresh render of the bar pixmaps.
   waveform_pixmap_dirty_ = true;
 
   NextState();
+
+}
+
+void WaveformProxyStyle::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+  if (!use_album_cover_color_) return;
+
+  waveform_pixmap_dirty_ = true;
+  // Without waveform data, the waveform fading out is kept, it can't be drawn again.
+  if (!data_.isEmpty()) {
+    fade_target_ = QPixmap();
+  }
+  slider_->update();
 
 }
 
@@ -318,7 +337,10 @@ void WaveformProxyStyle::EnsureWaveformRendered() {
   const QPalette palette = slider_->palette();
 
   // Use the user's custom color when set; fall back to the theme Highlight so the default look follows the current theme without any explicit preference.
-  const QColor unplayed_color = color_.isValid() ? color_ : palette.color(QPalette::Active, QPalette::Highlight);
+  QColor unplayed_color = color_.isValid() ? color_ : palette.color(QPalette::Active, QPalette::Highlight);
+  if (use_album_cover_color_ && album_cover_color_.isValid()) {
+    unplayed_color = Utilities::ColorWithContrast(album_cover_color_, palette.color(QPalette::Active, QPalette::Window), 3.0F);
+  }
   QColor played_color = unplayed_color;
   played_color.setAlphaF(kPlayedAlpha);
 

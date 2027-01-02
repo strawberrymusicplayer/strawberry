@@ -146,6 +146,7 @@ constexpr char kID3v2_SynchronizedLyrics[] = "SYLT";
 constexpr char kID3v2_CoverArt[] = "APIC";
 constexpr char kID3v2_FMPS_Playcount[] = "FMPS_Playcount";
 constexpr char kID3v2_FMPS_Rating[] = "FMPS_Rating";
+constexpr char kID3v2_LyricsTranslation[] = "LYRICS_TRANSLATION";
 constexpr char kID3v2_Unique_File_Identifier[] = "UFID";
 constexpr char kID3v2_MusicBrainz_UFID_Owner[] = "http://musicbrainz.org";
 constexpr char kID3v2_UserDefinedTextInformationFrame[] = "TXXX";
@@ -187,6 +188,7 @@ constexpr char kVorbisComment_CoverArt[] = "COVERART";
 constexpr char kVorbisComment_CoverArtMime[] = "COVERARTMIME";
 constexpr char kVorbisComment_FMPS_Playcount[] = "FMPS_PLAYCOUNT";
 constexpr char kVorbisComment_FMPS_Rating[] = "FMPS_RATING";
+constexpr char kVorbisComment_LyricsTranslation[] = "LYRICS_TRANSLATION";
 constexpr char kVorbisComment_Lyrics[] = "LYRICS";
 constexpr char kVorbisComment_UnsyncedLyrics[] = "UNSYNCEDLYRICS";
 constexpr char kVorbisComment_SyncedLyrics[] = "SYNCEDLYRICS";
@@ -218,6 +220,7 @@ constexpr char kMP4_CoverArt[] = "covr";
 constexpr char kMP4_OriginalYear[] = "----:com.apple.iTunes:ORIGINAL YEAR";
 constexpr char kMP4_FMPS_Playcount[] = "----:com.apple.iTunes:FMPS_Playcount";
 constexpr char kMP4_FMPS_Rating[] = "----:com.apple.iTunes:FMPS_Rating";
+constexpr char kMP4_LyricsTranslation[] = "----:com.apple.iTunes:LYRICS_TRANSLATION";
 constexpr char kMP4_BPM[] = "tmpo";
 constexpr char kMP4_AcoustId[] = "----:com.apple.iTunes:Acoustid Id";
 constexpr char kMP4_AcoustId_Fingerprint[] = "----:com.apple.iTunes:Acoustid Fingerprint";
@@ -242,6 +245,7 @@ constexpr char kAPE_Compilation[] = "COMPILATION";
 constexpr char kAPE_CoverArt[] = "COVER ART (FRONT)";
 constexpr char kAPE_FMPS_Playcount[] = "FMPS_PLAYCOUNT";
 constexpr char kAPE_FMPS_Rating[] = "FMPS_RATING";
+constexpr char kAPE_LyricsTranslation[] = "LYRICS_TRANSLATION";
 constexpr char kAPE_Lyrics[] = "LYRICS";
 constexpr char kAPE_SyncedLyrics[] = "SYNCEDLYRICS";
 constexpr char kAPE_BPM[] = "BPM";
@@ -266,6 +270,7 @@ constexpr char kASF_OriginalDate[] = "WM/OriginalReleaseTime";
 constexpr char kASF_OriginalYear[] = "WM/OriginalReleaseYear";
 constexpr char kASF_FMPS_Playcount[] = "FMPS/Playcount";
 constexpr char kASF_FMPS_Rating[] = "FMPS/Rating";
+constexpr char kASF_LyricsTranslation[] = "LYRICS_TRANSLATION";
 constexpr char kASF_AcoustId[] = "Acoustid/Id";
 constexpr char kASF_AcoustId_Fingerprint[] = "Acoustid/Fingerprint";
 constexpr char kASF_MusicBrainz_AlbumArtistId[] = "MusicBrainz/Album Artist Id";
@@ -3157,6 +3162,158 @@ TaggerResult TaggerTagLib::SaveLyricsToFile(const QString &filename, const QStri
       SetUnsyncLyricsFrame(lyrics, id3v2_tag);
     }
   }
+
+  const bool saved = SaveFile(&*fileref);
+  if (!saved) {
+    qLog(Error) << "TagLib hasn't been able to save file" << write_guard.working_filename();
+  }
+
+  fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
+  stream.reset();
+  if (success && !write_guard.Commit()) {
+    qLog(Error) << "Failed to write edited file back to" << filename;
+    return TaggerResult::ErrorCode::FileSaveError;
+  }
+
+  return success ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::FileSaveError;
+
+}
+
+TaggerTagLib::LyricsTranslationTag TaggerTagLib::FindLyricsTranslationTag(TagLib::File *file, const bool create) {
+
+  LyricsTranslationTag tag;
+  if (TagLib::FLAC::File *flac_file = dynamic_cast<TagLib::FLAC::File*>(file)) {
+    if (create || flac_file->hasXiphComment()) tag.vorbis_comment = flac_file->xiphComment(create);
+  }
+  else if (TagLib::WavPack::File *wavpack_file = dynamic_cast<TagLib::WavPack::File*>(file)) {
+    if (create || wavpack_file->hasAPETag()) tag.ape = wavpack_file->APETag(create);
+  }
+  else if (TagLib::APE::File *ape_file = dynamic_cast<TagLib::APE::File*>(file)) {
+    if (create || ape_file->hasAPETag()) tag.ape = ape_file->APETag(create);
+  }
+  else if (TagLib::MPC::File *mpc_file = dynamic_cast<TagLib::MPC::File*>(file)) {
+    if (create || mpc_file->hasAPETag()) tag.ape = mpc_file->APETag(create);
+  }
+  else if (TagLib::Ogg::XiphComment *vorbis_comment = dynamic_cast<TagLib::Ogg::XiphComment*>(file->tag())) {
+    tag.vorbis_comment = vorbis_comment;
+  }
+  else if (TagLib::MPEG::File *mpeg_file = dynamic_cast<TagLib::MPEG::File*>(file)) {
+    if (create || mpeg_file->hasID3v2Tag()) tag.id3v2 = mpeg_file->ID3v2Tag(create);
+  }
+  else if (TagLib::RIFF::WAV::File *wav_file = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) {
+    tag.id3v2 = wav_file->ID3v2Tag();
+  }
+  else if (TagLib::RIFF::AIFF::File *aiff_file = dynamic_cast<TagLib::RIFF::AIFF::File*>(file)) {
+    tag.id3v2 = aiff_file->tag();
+  }
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(file, create)) {
+    tag.id3v2 = file_id3v2_tag;
+  }
+  else if (TagLib::MP4::File *mp4_file = dynamic_cast<TagLib::MP4::File*>(file)) {
+    tag.mp4 = mp4_file->tag();
+  }
+  else if (TagLib::ASF::File *asf_file = dynamic_cast<TagLib::ASF::File*>(file)) {
+    tag.asf = asf_file->tag();
+  }
+
+  return tag;
+
+}
+
+QString TaggerTagLib::LyricsTranslation(const LyricsTranslationTag &tag) {
+
+  if (tag.id3v2) {
+    const TagLib::ID3v2::UserTextIdentificationFrame *frame = TagLib::ID3v2::UserTextIdentificationFrame::find(tag.id3v2, kID3v2_LyricsTranslation);
+    // The first field is the description.
+    if (frame && frame->fieldList().size() > 1) return TagLibStringToQString(frame->fieldList()[1]);
+  }
+  else if (tag.vorbis_comment) {
+    const TagLib::Ogg::FieldListMap &map = tag.vorbis_comment->fieldListMap();
+    if (map.contains(kVorbisComment_LyricsTranslation) && !map[kVorbisComment_LyricsTranslation].isEmpty()) return TagLibStringToQString(map[kVorbisComment_LyricsTranslation].front());
+  }
+  else if (tag.ape) {
+    const TagLib::APE::ItemListMap &map = tag.ape->itemListMap();
+    if (map.contains(kAPE_LyricsTranslation)) return TagLibStringToQString(map[kAPE_LyricsTranslation].toString());
+  }
+  else if (tag.mp4) {
+    const TagLib::MP4::Item item = tag.mp4->item(kMP4_LyricsTranslation);
+    if (item.isValid() && !item.toStringList().isEmpty()) return TagLibStringToQString(item.toStringList().front());
+  }
+  else if (tag.asf) {
+    const TagLib::ASF::AttributeList attributes = tag.asf->attribute(kASF_LyricsTranslation);
+    if (!attributes.isEmpty()) return TagLibStringToQString(attributes.front().toString());
+  }
+
+  return QString();
+
+}
+
+void TaggerTagLib::SetLyricsTranslation(const LyricsTranslationTag &tag, const QString &translation) const {
+
+  const TagLib::String value = QStringToTagLibString(translation);
+  if (tag.id3v2) SetUserTextFrame(QLatin1String(kID3v2_LyricsTranslation), translation, tag.id3v2);
+  else if (tag.vorbis_comment) tag.vorbis_comment->addField(kVorbisComment_LyricsTranslation, value, true);
+  else if (tag.ape) tag.ape->setItem(kAPE_LyricsTranslation, TagLib::APE::Item(kAPE_LyricsTranslation, TagLib::StringList(value)));
+  else if (tag.mp4) tag.mp4->setItem(kMP4_LyricsTranslation, TagLib::StringList(value));
+  else if (tag.asf) tag.asf->setAttribute(kASF_LyricsTranslation, TagLib::ASF::Attribute(value));
+
+}
+
+TaggerResult TaggerTagLib::LoadSongLyricsTranslation(const QString &filename, QString &translation) const {
+
+  translation.clear();
+
+  if (filename.isEmpty()) {
+    return TaggerResult::ErrorCode::FilenameMissing;
+  }
+
+  if (!QFile::exists(filename)) {
+    return TaggerResult::ErrorCode::FileDoesNotExist;
+  }
+
+  ScopedPtr<TagLib::IOStream> stream(factory_->GetReadOnlyStream(filename));
+  ScopedPtr<TagLib::FileRef> fileref(factory_->GetFileRef(&*stream));
+  if (!fileref || fileref->isNull()) {
+    qLog(Error) << "TagLib could not open file" << filename;
+    return TaggerResult::ErrorCode::FileOpenError;
+  }
+
+  translation = LyricsTranslation(FindLyricsTranslationTag(fileref->file(), false));
+
+  return TaggerResult::ErrorCode::Success;
+
+}
+
+TaggerResult TaggerTagLib::SaveSongLyricsTranslation(const QString &filename, const QString &translation) const {
+
+  // The file is not written when it already has the translation.
+  QString file_translation;
+  const TaggerResult load_result = LoadSongLyricsTranslation(filename, file_translation);
+  if (!load_result.success() || file_translation == translation) {
+    return load_result;
+  }
+
+  qLog(Debug) << "Saving lyrics translation to" << filename;
+
+  FileWriteGuard write_guard(filename);
+  if (!write_guard.Init()) {
+    return TaggerResult::ErrorCode::FileOpenError;
+  }
+
+  ScopedPtr<TagLib::IOStream> stream(factory_->GetReadWriteStream(write_guard.working_filename()));
+  ScopedPtr<TagLib::FileRef> fileref(factory_->GetFileRef(&*stream));
+  if (!fileref || fileref->isNull()) {
+    qLog(Error) << "TagLib could not open file" << write_guard.working_filename();
+    return TaggerResult::ErrorCode::FileOpenError;
+  }
+
+  const LyricsTranslationTag tag = FindLyricsTranslationTag(fileref->file(), true);
+  if (!tag.valid()) {
+    qLog(Error) << "Unsupported file for saving lyrics translation for" << filename;
+    return TaggerResult::ErrorCode::Unsupported;
+  }
+  SetLyricsTranslation(tag, translation);
 
   const bool saved = SaveFile(&*fileref);
   if (!saved) {

@@ -56,6 +56,7 @@ class WaveformProxyStyle : public QProxyStyle {
   bool eventFilter(QObject *object, QEvent *event) override;
 
  public Q_SLOTS:
+  void SetAlbumCoverColor(const QColor &color);
   void SetWaveformData(const QByteArray &data);
 
   void SetShowWaveform(const bool show);
@@ -85,6 +86,8 @@ class WaveformProxyStyle : public QProxyStyle {
 
   bool show_;
   QColor color_;
+  bool use_album_cover_color_;
+  QColor album_cover_color_;
   QByteArray data_;
 
   State state_;

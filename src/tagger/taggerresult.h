@@ -32,6 +32,7 @@ class TaggerResult {
     FileOpenError,
     FileParseError,
     FileSaveError,
+    Canceled,
     CustomError,
   };
   TaggerResult(const ErrorCode _error_code = ErrorCode::Unsupported, const QString &_error_text = QString()) : error_code(_error_code), error_text(_error_text) {}

@@ -37,6 +37,8 @@
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QFontComboBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
 
 #include "constants/mainwindowsettings.h"
 #include "constants/contextsettings.h"
@@ -58,11 +60,35 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"view-choose"_s, true, 0, 32));
 
-  QObject::connect(ui_->select_synced_lyrics_color, &QPushButton::clicked, this, &ContextSettingsPage::SelectSyncedLyricsColor);
-  QObject::connect(ui_->checkbox_synced_lyrics_system_color, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsColor);
-  QObject::connect(ui_->checkbox_synced_lyrics_bold, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsNotHighlighted);
-  QObject::connect(ui_->checkbox_synced_lyrics_italic, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsNotHighlighted);
-  QObject::connect(ui_->checkbox_synced_lyrics_system_color, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsNotHighlighted);
+  synced_lyrics_style_ = LyricsStyle{ui_->checkbox_synced_lyrics_custom_font, ui_->label_synced_lyrics_font, ui_->font_synced_lyrics, ui_->label_synced_lyrics_font_size, ui_->font_size_synced_lyrics, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_system_color, ui_->label_synced_lyrics_color, ui_->select_synced_lyrics_color, ui_->preview_synced_lyrics, kSyncedLyricsFont, kSyncedLyricsFontSize, kSyncedLyricsColor, QColor()};
+  translated_lyrics_style_ = LyricsStyle{ui_->checkbox_translated_lyrics_custom_font, ui_->label_translated_lyrics_font, ui_->font_translated_lyrics, ui_->label_translated_lyrics_font_size, ui_->font_size_translated_lyrics, ui_->checkbox_translated_lyrics_bold, ui_->checkbox_translated_lyrics_italic, ui_->checkbox_translated_lyrics_underline, ui_->checkbox_translated_lyrics_system_color, ui_->label_translated_lyrics_color, ui_->select_translated_lyrics_color, ui_->preview_translated_lyrics, kTranslatedLyricsFont, kTranslatedLyricsFontSize, kTranslatedLyricsColor, QColor()};
+  current_translated_lyrics_style_ = LyricsStyle{ui_->checkbox_current_translated_lyrics_custom_font, ui_->label_current_translated_lyrics_font, ui_->font_current_translated_lyrics, ui_->label_current_translated_lyrics_font_size, ui_->font_size_current_translated_lyrics, ui_->checkbox_current_translated_lyrics_bold, ui_->checkbox_current_translated_lyrics_italic, ui_->checkbox_current_translated_lyrics_underline, ui_->checkbox_current_translated_lyrics_system_color, ui_->label_current_translated_lyrics_color, ui_->select_current_translated_lyrics_color, ui_->preview_current_translated_lyrics, kCurrentTranslatedLyricsFont, kCurrentTranslatedLyricsFontSize, kCurrentTranslatedLyricsColor, QColor()};
+
+  QObject::connect(ui_->select_synced_lyrics_color, &QPushButton::clicked, this, [this]() { SelectLyricsColor(synced_lyrics_style_); });
+  QObject::connect(ui_->select_translated_lyrics_color, &QPushButton::clicked, this, [this]() { SelectLyricsColor(translated_lyrics_style_); });
+  QObject::connect(ui_->select_current_translated_lyrics_color, &QPushButton::clicked, this, [this]() { SelectLyricsColor(current_translated_lyrics_style_); });
+
+  for (QCheckBox *checkbox : {ui_->checkbox_synced_lyrics_custom_font, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_album_cover_color, ui_->checkbox_synced_lyrics_system_color}) {
+    QObject::connect(checkbox, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsStyle);
+  }
+  for (QCheckBox *checkbox : {ui_->checkbox_translated_lyrics_custom_font, ui_->checkbox_translated_lyrics_bold, ui_->checkbox_translated_lyrics_italic, ui_->checkbox_translated_lyrics_underline, ui_->checkbox_translated_lyrics_system_color}) {
+    QObject::connect(checkbox, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateTranslatedLyricsStyle);
+  }
+  for (QCheckBox *checkbox : {ui_->checkbox_current_translated_lyrics_custom_font, ui_->checkbox_current_translated_lyrics_bold, ui_->checkbox_current_translated_lyrics_italic, ui_->checkbox_current_translated_lyrics_underline, ui_->checkbox_current_translated_lyrics_system_color}) {
+    QObject::connect(checkbox, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateCurrentTranslatedLyricsStyle);
+  }
+  QObject::connect(ui_->checkbox_current_translated_lyrics_custom_style, &QCheckBox::toggled, ui_->widget_current_translated_lyrics_custom_style, &QWidget::setVisible);
+  // The font of the lyrics is used without a different font.
+  for (QFontComboBox *font : {ui_->font_normal, ui_->font_synced_lyrics, ui_->font_translated_lyrics, ui_->font_current_translated_lyrics}) {
+    QObject::connect(font, &QFontComboBox::currentFontChanged, this, &ContextSettingsPage::UpdateSyncedLyricsStyle);
+    QObject::connect(font, &QFontComboBox::currentFontChanged, this, &ContextSettingsPage::UpdateTranslatedLyricsStyle);
+    QObject::connect(font, &QFontComboBox::currentFontChanged, this, &ContextSettingsPage::UpdateCurrentTranslatedLyricsStyle);
+  }
+  for (QDoubleSpinBox *font_size : {ui_->font_size_normal, ui_->font_size_synced_lyrics, ui_->font_size_translated_lyrics, ui_->font_size_current_translated_lyrics}) {
+    QObject::connect(font_size, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &ContextSettingsPage::UpdateSyncedLyricsStyle);
+    QObject::connect(font_size, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &ContextSettingsPage::UpdateTranslatedLyricsStyle);
+    QObject::connect(font_size, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &ContextSettingsPage::UpdateCurrentTranslatedLyricsStyle);
+  }
 
   // Create and populate the helper menus
   QMenu *menu = new QMenu(this);
@@ -144,16 +170,22 @@ void ContextSettingsPage::Load() {
   ui_->checkbox_song_lyrics->setChecked(s.value(kSongLyrics, kDefaultSongLyrics).toBool());
   ui_->checkbox_synced_lyrics->setChecked(s.value(kSyncedLyrics, kDefaultSyncedLyrics).toBool());
   ui_->checkbox_synced_lyrics_click_to_seek->setChecked(s.value(kSyncedLyricsClickToSeek, kDefaultSyncedLyricsClickToSeek).toBool());
+  ui_->checkbox_synced_lyrics_scroll->setChecked(s.value(kSyncedLyricsScroll, kDefaultSyncedLyricsScroll).toBool());
   ui_->checkbox_search_lyrics->setChecked(s.value(kSearchLyrics, kDefaultSearchLyrics).toBool());
   ui_->checkbox_synced_lyrics_bold->setChecked(s.value(kSyncedLyricsBold, kDefaultSyncedLyricsBold).toBool());
   ui_->checkbox_synced_lyrics_italic->setChecked(s.value(kSyncedLyricsItalic, kDefaultSyncedLyricsItalic).toBool());
+  ui_->checkbox_synced_lyrics_underline->setChecked(s.value(kSyncedLyricsUnderline, kDefaultSyncedLyricsUnderline).toBool());
   ui_->checkbox_synced_lyrics_system_color->setChecked(s.value(kSyncedLyricsSystemColor, kDefaultSyncedLyricsSystemColor).toBool());
+  ui_->checkbox_synced_lyrics_album_cover_color->setChecked(s.value(kSyncedLyricsAlbumCoverColor, kDefaultSyncedLyricsAlbumCoverColor).toBool());
+  ui_->checkbox_synced_lyrics_custom_font->setChecked(s.value(kSyncedLyricsCustomFont, kDefaultSyncedLyricsCustomFont).toBool());
+  ui_->checkbox_translated_lyrics_bold->setChecked(s.value(kTranslatedLyricsBold, kDefaultTranslatedLyricsBold).toBool());
+  ui_->checkbox_translated_lyrics_italic->setChecked(s.value(kTranslatedLyricsItalic, kDefaultTranslatedLyricsItalic).toBool());
+  ui_->checkbox_translated_lyrics_underline->setChecked(s.value(kTranslatedLyricsUnderline, kDefaultTranslatedLyricsUnderline).toBool());
+  ui_->checkbox_translated_lyrics_custom_font->setChecked(s.value(kTranslatedLyricsCustomFont, kDefaultTranslatedLyricsCustomFont).toBool());
+  ui_->checkbox_translated_lyrics_system_color->setChecked(s.value(kTranslatedLyricsSystemColor, kDefaultTranslatedLyricsSystemColor).toBool());
+  ui_->checkbox_translated_lyrics_album_cover_color->setChecked(s.value(kTranslatedLyricsAlbumCoverColor, kDefaultTranslatedLyricsAlbumCoverColor).toBool());
   ui_->checkbox_synced_lyrics->setEnabled(ui_->checkbox_song_lyrics->isChecked());
 
-  // Invalid when no color was chosen, then the system text color is shown, and no color is saved, so it follows the theme.
-  synced_lyrics_color_ = s.value(kSyncedLyricsColor).value<QColor>();
-  UpdateSyncedLyricsColor();
-  UpdateSyncedLyricsNotHighlighted();
   UpdateSyncedLyricsStyleEnabled();
 
   // Fonts
@@ -169,6 +201,28 @@ void ContextSettingsPage::Load() {
   ui_->font_normal->setCurrentFont(s.value(kFontNormal, default_font).toString());
   ui_->font_size_headline->setValue(s.value(kFontSizeHeadline, kDefaultFontSizeHeadline).toReal());
   ui_->font_size_normal->setValue(s.value(kFontSizeNormal, font().pointSizeF()).toReal());
+
+  // These use the normal font as the default, so it needs to be loaded first.
+  LoadLyricsStyle(s, synced_lyrics_style_);
+  LoadLyricsStyle(s, translated_lyrics_style_);
+
+  // Until a different style was saved, it starts with the style of the other translated lines, but bold.
+  const bool custom_style = s.value(kCurrentTranslatedLyricsCustomStyle, kDefaultCurrentTranslatedLyricsCustomStyle).toBool();
+  ui_->checkbox_current_translated_lyrics_custom_style->setChecked(custom_style);
+  ui_->widget_current_translated_lyrics_custom_style->setVisible(custom_style);
+  ui_->checkbox_current_translated_lyrics_custom_font->setChecked(s.value(kCurrentTranslatedLyricsCustomFont, ui_->checkbox_translated_lyrics_custom_font->isChecked()).toBool());
+  ui_->checkbox_current_translated_lyrics_bold->setChecked(s.value(kCurrentTranslatedLyricsBold, kDefaultCurrentTranslatedLyricsBold).toBool());
+  ui_->checkbox_current_translated_lyrics_italic->setChecked(s.value(kCurrentTranslatedLyricsItalic, ui_->checkbox_translated_lyrics_italic->isChecked()).toBool());
+  ui_->checkbox_current_translated_lyrics_underline->setChecked(s.value(kCurrentTranslatedLyricsUnderline, ui_->checkbox_translated_lyrics_underline->isChecked()).toBool());
+  ui_->checkbox_current_translated_lyrics_album_cover_color->setChecked(s.value(kCurrentTranslatedLyricsAlbumCoverColor, ui_->checkbox_translated_lyrics_album_cover_color->isChecked()).toBool());
+  ui_->checkbox_current_translated_lyrics_system_color->setChecked(s.value(kCurrentTranslatedLyricsSystemColor, ui_->checkbox_translated_lyrics_system_color->isChecked()).toBool());
+  ui_->font_current_translated_lyrics->setCurrentFont(s.value(kCurrentTranslatedLyricsFont, ui_->font_translated_lyrics->currentFont().family()).toString());
+  ui_->font_size_current_translated_lyrics->setValue(s.value(kCurrentTranslatedLyricsFontSize, ui_->font_size_translated_lyrics->value()).toReal());
+  current_translated_lyrics_style_.color = s.value(kCurrentTranslatedLyricsColor, translated_lyrics_style_.color).value<QColor>();
+
+  UpdateSyncedLyricsStyle();
+  UpdateTranslatedLyricsStyle();
+  UpdateCurrentTranslatedLyricsStyle();
 
   s.endGroup();
 
@@ -194,17 +248,35 @@ void ContextSettingsPage::Save() {
   SaveSharedCheckBox(s, QLatin1String(kSongLyrics), ui_->checkbox_song_lyrics);
   s.setValue(kSyncedLyrics, ui_->checkbox_synced_lyrics->isChecked());
   s.setValue(kSyncedLyricsClickToSeek, ui_->checkbox_synced_lyrics_click_to_seek->isChecked());
+  s.setValue(kSyncedLyricsScroll, ui_->checkbox_synced_lyrics_scroll->isChecked());
   SaveSharedCheckBox(s, QLatin1String(kSearchLyrics), ui_->checkbox_search_lyrics);
   s.setValue(kSyncedLyricsBold, ui_->checkbox_synced_lyrics_bold->isChecked());
   s.setValue(kSyncedLyricsItalic, ui_->checkbox_synced_lyrics_italic->isChecked());
+  s.setValue(kSyncedLyricsUnderline, ui_->checkbox_synced_lyrics_underline->isChecked());
   s.setValue(kSyncedLyricsSystemColor, ui_->checkbox_synced_lyrics_system_color->isChecked());
+  s.setValue(kSyncedLyricsAlbumCoverColor, ui_->checkbox_synced_lyrics_album_cover_color->isChecked());
+  s.setValue(kSyncedLyricsCustomFont, ui_->checkbox_synced_lyrics_custom_font->isChecked());
+  s.setValue(kTranslatedLyricsBold, ui_->checkbox_translated_lyrics_bold->isChecked());
+  s.setValue(kTranslatedLyricsItalic, ui_->checkbox_translated_lyrics_italic->isChecked());
+  s.setValue(kTranslatedLyricsUnderline, ui_->checkbox_translated_lyrics_underline->isChecked());
+  s.setValue(kTranslatedLyricsCustomFont, ui_->checkbox_translated_lyrics_custom_font->isChecked());
+  s.setValue(kTranslatedLyricsSystemColor, ui_->checkbox_translated_lyrics_system_color->isChecked());
+  s.setValue(kTranslatedLyricsAlbumCoverColor, ui_->checkbox_translated_lyrics_album_cover_color->isChecked());
   s.setValue(kFontHeadline, ui_->font_headline->currentFont().family());
   s.setValue(kFontNormal, ui_->font_normal->currentFont().family());
   s.setValue(kFontSizeHeadline, ui_->font_size_headline->value());
   s.setValue(kFontSizeNormal, ui_->font_size_normal->value());
-  // Only a chosen color is saved, not the system text color at the time.
-  if (synced_lyrics_color_.isValid()) {
-    s.setValue(kSyncedLyricsColor, synced_lyrics_color_);
+  SaveLyricsStyle(s, synced_lyrics_style_);
+  SaveLyricsStyle(s, translated_lyrics_style_);
+  s.setValue(kCurrentTranslatedLyricsCustomStyle, ui_->checkbox_current_translated_lyrics_custom_style->isChecked());
+  if (ui_->checkbox_current_translated_lyrics_custom_style->isChecked()) {
+    s.setValue(kCurrentTranslatedLyricsCustomFont, ui_->checkbox_current_translated_lyrics_custom_font->isChecked());
+    s.setValue(kCurrentTranslatedLyricsBold, ui_->checkbox_current_translated_lyrics_bold->isChecked());
+    s.setValue(kCurrentTranslatedLyricsItalic, ui_->checkbox_current_translated_lyrics_italic->isChecked());
+    s.setValue(kCurrentTranslatedLyricsUnderline, ui_->checkbox_current_translated_lyrics_underline->isChecked());
+    s.setValue(kCurrentTranslatedLyricsAlbumCoverColor, ui_->checkbox_current_translated_lyrics_album_cover_color->isChecked());
+    s.setValue(kCurrentTranslatedLyricsSystemColor, ui_->checkbox_current_translated_lyrics_system_color->isChecked());
+    SaveLyricsStyle(s, current_translated_lyrics_style_);
   }
   s.endGroup();
 
@@ -248,39 +320,103 @@ void ContextSettingsPage::NormalFontChanged() {
 
 }
 
-void ContextSettingsPage::SelectSyncedLyricsColor() {
+void ContextSettingsPage::LoadLyricsStyle(const Settings &s, LyricsStyle &style) {
 
-  const QColor color = QColorDialog::getColor(synced_lyrics_color_.isValid() ? synced_lyrics_color_ : palette().color(QPalette::Text), this);
+  style.font->setCurrentFont(s.value(style.font_key, ui_->font_normal->currentFont().family()).toString());
+  style.font_size->setValue(s.value(style.font_size_key, ui_->font_size_normal->value()).toReal());
+  style.color = s.value(style.color_key).value<QColor>();
+
+}
+
+void ContextSettingsPage::SaveLyricsStyle(Settings &s, const LyricsStyle &style) {
+
+  // Only a chosen font is saved, otherwise the font for the lyrics is still the default if that is changed.
+  if (style.checkbox_custom_font->isChecked()) {
+    s.setValue(style.font_key, style.font->currentFont().family());
+    s.setValue(style.font_size_key, style.font_size->value());
+  }
+  // Only a chosen color is saved, not the system text color at the time.
+  if (style.color.isValid()) {
+    s.setValue(style.color_key, style.color);
+  }
+
+}
+
+void ContextSettingsPage::SelectLyricsColor(LyricsStyle &style) {
+
+  const QColor color = QColorDialog::getColor(style.color.isValid() ? style.color : palette().color(QPalette::Text), this);
   if (!color.isValid()) return;
-  synced_lyrics_color_ = color;
-  UpdateSyncedLyricsColor();
-  UpdateSyncedLyricsNotHighlighted();
+  style.color = color;
+  UpdateSyncedLyricsStyle();
+  UpdateTranslatedLyricsStyle();
+  UpdateCurrentTranslatedLyricsStyle();
   set_changed();
 
 }
 
-void ContextSettingsPage::UpdateSyncedLyricsColor() {
+void ContextSettingsPage::UpdateLyricsStyle(const LyricsStyle &style) {
 
-  const bool system_color = ui_->checkbox_synced_lyrics_system_color->isChecked();
-  ui_->select_synced_lyrics_color->setEnabled(!system_color);
-  ui_->label_synced_lyrics_color->setEnabled(!system_color);
-  const QColor color = system_color || !synced_lyrics_color_.isValid() ? palette().color(QPalette::Text) : synced_lyrics_color_;
-  ui_->select_synced_lyrics_color->setStyleSheet(QStringLiteral("background-color: rgb(%1, %2, %3); border: 1px dotted black;").arg(color.red()).arg(color.green()).arg(color.blue()));
+  const bool custom_font = style.checkbox_custom_font->isChecked();
+  style.label_font->setEnabled(custom_font);
+  style.font->setEnabled(custom_font);
+  style.label_font_size->setEnabled(custom_font);
+  style.font_size->setEnabled(custom_font);
+
+  const bool system_color = style.checkbox_system_color->isChecked();
+  style.select_color->setEnabled(!system_color);
+  style.label_color->setEnabled(!system_color);
+  const QColor color = system_color || !style.color.isValid() ? palette().color(QPalette::Text) : style.color;
+  style.select_color->setStyleSheet(QStringLiteral("background-color: rgb(%1, %2, %3); border: 1px dotted black;").arg(color.red()).arg(color.green()).arg(color.blue()));
+
+  QFont font(custom_font ? style.font->currentFont() : ui_->font_normal->currentFont());
+  const qreal font_size = custom_font ? style.font_size->value() : ui_->font_size_normal->value();
+  if (font_size > 0) font.setPointSizeF(font_size);
+  font.setBold(style.checkbox_bold->isChecked());
+  font.setItalic(style.checkbox_italic->isChecked());
+  font.setUnderline(style.checkbox_underline->isChecked());
+  style.preview->setFont(font);
+  QPalette preview_palette = palette();
+  // The lyrics have the text color, not the color of the text of a label.
+  preview_palette.setColor(QPalette::WindowText, color);
+  style.preview->setPalette(preview_palette);
+
+}
+
+void ContextSettingsPage::UpdateSyncedLyricsStyle() {
+
+  UpdateLyricsStyle(synced_lyrics_style_);
+  UpdateSyncedLyricsNotHighlighted();
+
+}
+
+void ContextSettingsPage::UpdateTranslatedLyricsStyle() {
+
+  UpdateLyricsStyle(translated_lyrics_style_);
+
+}
+
+void ContextSettingsPage::UpdateCurrentTranslatedLyricsStyle() {
+
+  UpdateLyricsStyle(current_translated_lyrics_style_);
 
 }
 
 void ContextSettingsPage::UpdateSyncedLyricsNotHighlighted() {
 
-  // Without bold, italic or a chosen color, the currently playing line looks like the other lines.
-  const bool system_color = ui_->checkbox_synced_lyrics_system_color->isChecked() || !synced_lyrics_color_.isValid();
-  const bool not_highlighted = !ui_->checkbox_synced_lyrics_bold->isChecked() && !ui_->checkbox_synced_lyrics_italic->isChecked() && system_color;
+  // Without a different font, bold, italic, underline or a chosen color, the currently playing line looks like the other lines.
+  const bool system_color = !ui_->checkbox_synced_lyrics_album_cover_color->isChecked() && (ui_->checkbox_synced_lyrics_system_color->isChecked() || !synced_lyrics_style_.color.isValid());
+  const bool same_font = !ui_->checkbox_synced_lyrics_custom_font->isChecked() || (ui_->font_synced_lyrics->currentFont().family() == ui_->font_normal->currentFont().family() && qFuzzyCompare(ui_->font_size_synced_lyrics->value(), ui_->font_size_normal->value()));
+  const bool not_highlighted = same_font && !ui_->checkbox_synced_lyrics_bold->isChecked() && !ui_->checkbox_synced_lyrics_italic->isChecked() && !ui_->checkbox_synced_lyrics_underline->isChecked() && system_color;
   ui_->label_synced_lyrics_not_highlighted->setVisible(not_highlighted);
 
 }
 
 void ContextSettingsPage::UpdateSyncedLyricsStyleEnabled() {
 
+  ui_->groupbox_translated_lyrics_style->setEnabled(ui_->checkbox_song_lyrics->isChecked());
   ui_->groupbox_synced_lyrics_style->setEnabled(ui_->checkbox_song_lyrics->isChecked() && ui_->checkbox_synced_lyrics->isChecked());
   ui_->checkbox_synced_lyrics_click_to_seek->setEnabled(ui_->checkbox_song_lyrics->isChecked() && ui_->checkbox_synced_lyrics->isChecked());
+  ui_->checkbox_synced_lyrics_scroll->setEnabled(ui_->checkbox_song_lyrics->isChecked() && ui_->checkbox_synced_lyrics->isChecked());
+  ui_->groupbox_current_translated_lyrics_style->setEnabled(ui_->checkbox_song_lyrics->isChecked() && ui_->checkbox_synced_lyrics->isChecked());
 
 }

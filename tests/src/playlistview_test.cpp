@@ -472,6 +472,52 @@ TEST_F(PlaylistViewTest, CurrentTrackBarDrawnAfterPaletteChange) {
 
 }
 
+// The current track bar has the color of the album cover when it's turned on, and is drawn again when the color changes.
+TEST_F(PlaylistViewTest, CurrentTrackBarHasAlbumCoverColor) {
+
+  const auto set_album_cover_color = [](const bool enabled) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+    s.beginGroup(AppearanceSettings::kSettingsGroup);
+    s.setValue(AppearanceSettings::kPlaylistPlayingSongAlbumCoverColor, enabled);
+    s.endGroup();
+  };
+  set_album_cover_color(false);
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"Album"_s));
+  playlist.set_current_row(0);
+
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.selectionModel()->clear();
+  view.ReloadSettings();
+
+  const auto row_image = [&view, &playlist]() { return view.viewport()->grab(view.visualRect(playlist.filter()->index(0, 0))).toImage(); };
+  // The first time the row is painted can differ from when it's painted from the cache.
+  row_image();
+  const QImage system_image = row_image();
+  ASSERT_EQ(system_image, row_image());
+  view.SetAlbumCoverColor(QColor(150, 20, 20));
+  EXPECT_EQ(system_image, row_image());
+
+  set_album_cover_color(true);
+  view.ReloadSettings();
+  const QImage red_image = row_image();
+  EXPECT_NE(system_image, red_image);
+  view.SetAlbumCoverColor(QColor(20, 110, 20));
+  EXPECT_NE(red_image, row_image());
+  view.SetAlbumCoverColor(QColor());
+  EXPECT_EQ(system_image, row_image());
+
+  set_album_cover_color(false);
+
+}
+
 // Regression test: the columns which can be edited were taken from the first row, when it couldn't be edited, like a CUE track, pressing Tab while editing another row crashed.
 TEST_F(PlaylistViewTest, TabMovesToNextEditableColumnWhenFirstRowCantBeEdited) {
 

@@ -56,6 +56,7 @@ ColorVector MoodbarRenderer::Colors(const QByteArray &data, const MoodbarSetting
       properties = StyleProperties(samples / 360 * 3, 0, 359, 100, 100);
       break;
     case MoodbarSettings::Style::SystemPalette:
+    case MoodbarSettings::Style::AlbumCover:
     default:{
       const QColor highlight_color(palette.color(QPalette::Active, QPalette::Highlight));
 
@@ -107,6 +108,24 @@ ColorVector MoodbarRenderer::Colors(const QByteArray &data, const MoodbarSetting
   }
 
   return colors;
+
+}
+
+QPalette MoodbarRenderer::PaletteForStyle(const MoodbarSettings::Style style, const QPalette &palette, const QColor &album_cover_color) {
+
+  if (style != MoodbarSettings::Style::AlbumCover || !album_cover_color.isValid()) return palette;
+
+  // The brightness of the moodbar is relative to the color, so with a very dark color all of it would be black.
+  constexpr int kMinimumValue = 100;
+  QColor highlight_color = album_cover_color;
+  if (highlight_color.value() < kMinimumValue) {
+    highlight_color.setHsv(highlight_color.hsvHue(), highlight_color.hsvSaturation(), kMinimumValue);
+  }
+
+  QPalette album_cover_palette = palette;
+  album_cover_palette.setColor(QPalette::Active, QPalette::Highlight, highlight_color);
+
+  return album_cover_palette;
 
 }
 
@@ -183,6 +202,8 @@ QString MoodbarRenderer::StyleName(const MoodbarSettings::Style style) {
       return QObject::tr("Happy");
     case MoodbarSettings::Style::SystemPalette:
       return QObject::tr("System colors");
+    case MoodbarSettings::Style::AlbumCover:
+      return QObject::tr("Album cover");
 
     default:
       return QString();

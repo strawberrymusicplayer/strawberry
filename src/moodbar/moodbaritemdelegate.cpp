@@ -62,6 +62,8 @@ MoodbarItemDelegate::MoodbarItemDelegate(const SharedPtr<MoodbarLoader> moodbar_
   QObject::connect(&*moodbar_loader, &MoodbarLoader::SettingsReloaded, this, &MoodbarItemDelegate::ReloadSettings);
   QObject::connect(&*moodbar_loader, &MoodbarLoader::StyleChanged, this, &MoodbarItemDelegate::ReloadSettings);
 
+  QObject::connect(playlist_view, &PlaylistView::AlbumCoverColorChanged, this, &MoodbarItemDelegate::SetAlbumCoverColor);
+
   playlist_view_->installEventFilter(this);
 
   ReloadSettings();
@@ -71,8 +73,8 @@ MoodbarItemDelegate::MoodbarItemDelegate(const SharedPtr<MoodbarLoader> moodbar_
 bool MoodbarItemDelegate::eventFilter(QObject *object, QEvent *event) {
 
   if (object == playlist_view_) {
-    // The system palette style uses the highlight color.
-    if (event->type() == QEvent::PaletteChange && style_ == MoodbarSettings::Style::SystemPalette) {
+    // The system palette style uses the highlight color, and the album cover style when there is no cover.
+    if (event->type() == QEvent::PaletteChange && (style_ == MoodbarSettings::Style::SystemPalette || style_ == MoodbarSettings::Style::AlbumCover)) {
       ReloadAllColors();
     }
     return false;
@@ -93,6 +95,13 @@ void MoodbarItemDelegate::ReloadSettings() {
     style_ = new_style;
     ReloadAllColors();
   }
+
+}
+
+void MoodbarItemDelegate::SetAlbumCoverColor(const QColor &color) {
+
+  album_cover_color_ = color;
+  if (style_ == MoodbarSettings::Style::AlbumCover) ReloadAllColors();
 
 }
 
@@ -259,7 +268,7 @@ void MoodbarItemDelegate::StartLoadingColors(const QUrl &url, const QByteArray &
 
   data->state_ = Data::State::LoadingColors;
 
-  QFuture<ColorVector> future = QtConcurrent::run(MoodbarRenderer::Colors, bytes, style_, qApp->palette());
+  QFuture<ColorVector> future = QtConcurrent::run(MoodbarRenderer::Colors, bytes, style_, MoodbarRenderer::PaletteForStyle(style_, qApp->palette(), album_cover_color_));
   QFutureWatcher<ColorVector> *watcher = new QFutureWatcher<ColorVector>(this);
   QObject::connect(watcher, &QFutureWatcher<ColorVector>::finished, this, [this, watcher, url]() {
     ColorsLoaded(url, watcher->result());

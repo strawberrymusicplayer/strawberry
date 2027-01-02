@@ -108,6 +108,7 @@ NotificationsSettingsPage::NotificationsSettingsPage(SettingsDialog *dialog, OSD
   QObject::connect(ui_->notifications_pretty, &QRadioButton::toggled, this, &NotificationsSettingsPage::NotificationTypeChanged);
   QObject::connect(ui_->notifications_opacity, &QSlider::valueChanged, this, &NotificationsSettingsPage::PrettyOpacityChanged);
   QObject::connect(ui_->notifications_bg_preset, QOverload<int>::of(&QComboBox::activated), this, &NotificationsSettingsPage::PrettyColorPresetChanged);
+  QObject::connect(osd_, &OSDBase::AlbumCoverColorChanged, pretty_popup_, &OSDPretty::set_album_cover_color);
   QObject::connect(ui_->notifications_fg_choose, &QPushButton::clicked, this, &NotificationsSettingsPage::ChooseFgColor);
   QObject::connect(ui_->notifications_font_choose, &QPushButton::clicked, this, &NotificationsSettingsPage::ChooseFont);
   QObject::connect(ui_->notifications_exp_chooser1, &QToolButton::triggered, this, &NotificationsSettingsPage::InsertVariableFirstLine);
@@ -189,20 +190,12 @@ void NotificationsSettingsPage::Load() {
 
   // Pretty OSD
   pretty_popup_->ReloadSettings();
+  pretty_popup_->set_album_cover_color(osd_->album_cover_color());
   // Round to the nearest percent, since the opacity is not exact, for example 0.29 * 100 is slightly below 29, so truncating it would lower the saved opacity every time the settings are loaded.
   ui_->notifications_opacity->setValue(qRound(pretty_popup_->background_opacity() * 100));
 
-  QRgb color = pretty_popup_->background_color();
-  if (color == OSDPrettySettings::kPresetBlue) {
-    ui_->notifications_bg_preset->setCurrentIndex(0);
-  }
-  else if (color == OSDPrettySettings::kPresetRed) {
-    ui_->notifications_bg_preset->setCurrentIndex(1);
-  }
-  else {
-    ui_->notifications_bg_preset->setCurrentIndex(2);
-  }
-  ui_->notifications_bg_preset->setItemData(2, QColor(color), Qt::DecorationRole);
+  UpdateBgPreset();
+  ui_->notifications_bg_preset->setItemData(2, QColor(pretty_popup_->background_color()), Qt::DecorationRole);
   ui_->notifications_disable_duration->setChecked(pretty_popup_->disable_duration());
 
   ui_->notifications_fading->setChecked(pretty_popup_->fading());
@@ -265,6 +258,7 @@ void NotificationsSettingsPage::Save() {
   s.beginGroup(OSDPrettySettings::kSettingsGroup);
   s.setValue(OSDPrettySettings::kForegroundColor, pretty_popup_->foreground_color());
   s.setValue(OSDPrettySettings::kBackgroundColor, pretty_popup_->background_color());
+  s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, pretty_popup_->background_album_cover_color());
   s.setValue(OSDPrettySettings::kBackgroundOpacity, pretty_popup_->background_opacity());
   s.setValue(OSDPrettySettings::kPopupScreen, pretty_popup_->popup_screen());
   s.setValue(OSDPrettySettings::kPopupPos, pretty_popup_->popup_pos());
@@ -299,28 +293,59 @@ void NotificationsSettingsPage::PrettyColorPresetChanged(int index) {
 
   switch (index) {
     case 0:
+      pretty_popup_->set_background_album_cover_color(false);
       pretty_popup_->set_background_color(OSDPrettySettings::kPresetBlue);
       break;
 
     case 1:
+      pretty_popup_->set_background_album_cover_color(false);
       pretty_popup_->set_background_color(OSDPrettySettings::kPresetRed);
+      break;
+
+    case 3:
+      // The color chosen before is used when there is no album cover.
+      pretty_popup_->set_background_album_cover_color(true);
       break;
 
     case 2:
     default:
+      // Only changes the settings when a color is chosen.
       ChooseBgColor();
-      break;
+      return;
   }
 
   set_changed();
 
 }
 
+void NotificationsSettingsPage::UpdateBgPreset() {
+
+  const QRgb color = pretty_popup_->background_color();
+  if (pretty_popup_->background_album_cover_color()) {
+    ui_->notifications_bg_preset->setCurrentIndex(3);
+  }
+  else if (color == OSDPrettySettings::kPresetBlue) {
+    ui_->notifications_bg_preset->setCurrentIndex(0);
+  }
+  else if (color == OSDPrettySettings::kPresetRed) {
+    ui_->notifications_bg_preset->setCurrentIndex(1);
+  }
+  else {
+    ui_->notifications_bg_preset->setCurrentIndex(2);
+  }
+
+}
+
 void NotificationsSettingsPage::ChooseBgColor() {
 
   QColor color = QColorDialog::getColor(pretty_popup_->background_color(), this);
-  if (!color.isValid()) return;
+  if (!color.isValid()) {
+    // Select the background which is still used.
+    UpdateBgPreset();
+    return;
+  }
 
+  pretty_popup_->set_background_album_cover_color(false);
   pretty_popup_->set_background_color(color.rgb());
   ui_->notifications_bg_preset->setItemData(2, color, Qt::DecorationRole);
 

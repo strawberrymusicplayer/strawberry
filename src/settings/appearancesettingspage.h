@@ -57,16 +57,16 @@ class AppearanceSettingsPage : public SettingsPage {
  private Q_SLOTS:
   void StyleChanged(const int index);
   void DarkModeToggled(const bool checked);
-  void UseCustomColorSetOptionChanged(const bool checked);
+  void ColorSetOptionChanged(const bool checked);
   void SetDarkColors();
   void ResetToDefaultColors();
   void SelectBackgroundImage();
   void UpdateBackgroundImageDoNotCutEnabled();
   void BackgroundImageBlurLevelChanged(const int value);
   void BackgroundImageOpacityLevelChanged(const int percent);
-  void TabBarSystemColor(const bool checked);
+  void TabBarCustomColor(const bool checked);
   void TabBarSelectBGColor();
-  void PlaylistPlayingSongColorSystem(const bool checked);
+  void PlaylistPlayingSongColorCustom(const bool checked);
   void PlaylistPlayingSongSelectColor();
 
  private:
@@ -81,6 +81,7 @@ class AppearanceSettingsPage : public SettingsPage {
   void UpdateColorSelectorsColors() const;
   void SelectColor(const QPalette::ColorRole role);
   void ApplyCustomColors();
+  void ApplyColorSet();
   static QString ColorRoleLabel(const QPalette::ColorRole role);
 
   ScopedPtr<Ui_AppearanceSettingsPage> ui_;
@@ -90,6 +91,7 @@ class AppearanceSettingsPage : public SettingsPage {
   QPalette system_palette_;
   bool original_dark_mode_;
   bool original_use_custom_color_set_;
+  bool original_use_album_cover_color_set_;
   QMap<QPalette::ColorRole, QColor> original_colors_;
   QMap<QPalette::ColorRole, QColor> current_colors_;
   QMap<QPalette::ColorRole, QPointer<QPushButton>> color_selectors_;

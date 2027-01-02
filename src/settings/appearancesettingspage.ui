@@ -95,6 +95,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QRadioButton" name="use_album_cover_color_set">
+        <property name="toolTip">
+         <string>The system colors are used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use colors from the album cover of the playing song</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QWidget" name="widget_custom_colors" native="true">
         <layout class="QFormLayout" name="layout_custom_colors"/>
        </widget>
@@ -160,6 +170,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QRadioButton" name="tabbar_album_cover_color">
+        <property name="toolTip">
+         <string>The system color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use color from the album cover of the playing song</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="tabbar_gradient">
         <property name="text">
          <string>Use gradient background</string>
@@ -210,6 +230,16 @@
        <widget class="QRadioButton" name="playlist_playing_song_color_custom">
         <property name="text">
          <string>Custom color</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="playlist_playing_song_color_album_cover">
+        <property name="toolTip">
+         <string>The system color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Color from the album cover</string>
         </property>
        </widget>
       </item>
@@ -684,14 +714,17 @@
   <tabstop>checkbox_system_icons</tabstop>
   <tabstop>use_system_color_set</tabstop>
   <tabstop>use_custom_color_set</tabstop>
+  <tabstop>use_album_cover_color_set</tabstop>
   <tabstop>button_dark_colors</tabstop>
   <tabstop>button_reset_colors</tabstop>
   <tabstop>tabbar_system_color</tabstop>
   <tabstop>tabbar_custom_color</tabstop>
+  <tabstop>tabbar_album_cover_color</tabstop>
   <tabstop>tabbar_gradient</tabstop>
   <tabstop>select_tabbar_color</tabstop>
   <tabstop>playlist_playing_song_color_system</tabstop>
   <tabstop>playlist_playing_song_color_custom</tabstop>
+  <tabstop>playlist_playing_song_color_album_cover</tabstop>
   <tabstop>select_playlist_playing_song_color</tabstop>
   <tabstop>use_default_background</tabstop>
   <tabstop>use_no_background</tabstop>

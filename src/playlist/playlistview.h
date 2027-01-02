@@ -119,6 +119,8 @@ class PlaylistView : public QTreeView {
   void setModel(QAbstractItemModel *model) override;
 
  public Q_SLOTS:
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
   void ReloadSettings();
   void SaveSettings();
   void SetColumnAlignment(const int section, const Qt::Alignment alignment);
@@ -126,6 +128,7 @@ class PlaylistView : public QTreeView {
   void InvalidateCachedCurrentPixmap();
 
  Q_SIGNALS:
+  void AlbumCoverColorChanged(const QColor &color);
   void PlayItem(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
   void PlayPause(const quint64 offset_nanosec = 0, const Playlist::AutoScroll autoscroll = Playlist::AutoScroll::Never);
   void ShowPlaylistContextMenu(const QPoint global_pos, const QModelIndex idx);
@@ -199,6 +202,7 @@ class PlaylistView : public QTreeView {
   void RestoreHeaderState();
 
   void ReloadBarPixmaps();
+  void ResetBarPixmaps();
   QList<QPixmap> LoadBarPixmap(const QString &filename, const bool keep_aspect_ratio);
   void LoadTinyPlayPausePixmaps(const int desired_size);
   int FocusColumn(const QModelIndex &idx) const;
@@ -322,6 +326,8 @@ class PlaylistView : public QTreeView {
   RatingItemDelegate *rating_delegate_;
 
   QColor playlist_playing_song_color_;
+  bool playlist_playing_song_album_cover_color_ = false;
+  QColor album_cover_color_;
 
   QPixmap pixmap_tinyplay_;
   QPixmap pixmap_tinypause_;

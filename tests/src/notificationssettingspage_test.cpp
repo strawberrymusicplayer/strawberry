@@ -20,6 +20,8 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include "gtest_include.h"
 
 #include <QString>
@@ -29,11 +31,18 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QComboBox>
+#include <QApplication>
+#include <QColor>
+#include <QDialog>
+#include <QTimer>
+#include <QWidget>
 
 #include "includes/shared_ptr.h"
 #include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osdbase.h"
+#include "osd/osdpretty.h"
 #include "settings/notificationssettingspage.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -120,6 +129,87 @@ TEST_F(NotificationsSettingsPageTest, BackgroundOpacityIsKeptWhenLoadedAndSaved)
     page.Save();
 
     EXPECT_DOUBLE_EQ(opacity, SavedBackgroundOpacity().toDouble()) << percent;
+  }
+
+}
+
+TEST_F(NotificationsSettingsPageTest, AlbumCoverBackgroundIsSaved) {
+
+  {
+    NotificationsSettingsPage page(nullptr, &osd_);
+    page.Load();
+    QComboBox *combobox = page.findChild<QComboBox*>(u"notifications_bg_preset"_s);
+    ASSERT_NE(nullptr, combobox);
+    ASSERT_EQ(4, combobox->count());
+    EXPECT_EQ(0, combobox->currentIndex());
+  }
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, true);
+    s.endGroup();
+  }
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  EXPECT_EQ(3, page.findChild<QComboBox*>(u"notifications_bg_preset"_s)->currentIndex());
+  page.Save();
+
+  Settings s;
+  s.beginGroup(OSDPrettySettings::kSettingsGroup);
+  EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
+  // The color for when there is no album cover is kept.
+  EXPECT_EQ(OSDPrettySettings::kPresetBlue, static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor).toInt()));
+
+}
+
+// Closing the color dialog without choosing a color keeps the background.
+TEST_F(NotificationsSettingsPageTest, CanceledColorKeepsAlbumCoverBackground) {
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, true);
+    s.endGroup();
+  }
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  QComboBox *combobox = page.findChild<QComboBox*>(u"notifications_bg_preset"_s);
+  combobox->setCurrentIndex(2);
+  bool rejected = false;
+  QTimer::singleShot(100, &page, [&rejected]() {
+    if (QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+      rejected = true;
+      dialog->reject();
+    }
+  });
+  ASSERT_TRUE(QMetaObject::invokeMethod(&page, "ChooseBgColor"));
+  EXPECT_TRUE(rejected);
+  EXPECT_EQ(3, combobox->currentIndex());
+  page.Save();
+
+  Settings s;
+  s.beginGroup(OSDPrettySettings::kSettingsGroup);
+  EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
+
+}
+
+// The preview has the color of the song which is playing now, also when it changes while the settings are open.
+TEST_F(NotificationsSettingsPageTest, PreviewFollowsAlbumCoverColor) {
+
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  const QWidgetList widgets = QApplication::topLevelWidgets();
+  QList<OSDPretty*> popups;
+  for (QWidget *widget : widgets) {
+    if (OSDPretty *popup = qobject_cast<OSDPretty*>(widget)) popups << popup;
+  }
+  // The preview and the popups of both OSDs.
+  ASSERT_EQ(3, popups.count());
+  for (const QColor &color : {QColor(Qt::red), QColor()}) {
+    osd_.SetAlbumCoverColor(color);
+    all_types_osd_.SetAlbumCoverColor(color);
+    for (const OSDPretty *popup : std::as_const(popups)) EXPECT_EQ(color, popup->album_cover_color());
   }
 
 }

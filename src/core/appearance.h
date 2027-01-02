@@ -22,6 +22,8 @@
 
 #include "config.h"
 
+#include <optional>
+
 #include <QObject>
 #include <QList>
 #include <QMap>
@@ -55,9 +57,30 @@ class Appearance : public QObject {
 
   static void SetCustomPaletteColors(const QMap<QPalette::ColorRole, QColor> &colors);
 
+  // Returns the colors of the palette tinted with the color of an album cover, the palette stays light or dark, and the text is readable.
+  static QMap<QPalette::ColorRole, QColor> AlbumCoverColors(const QPalette &palette, const QColor &color);
+
+  // Applies the system palette tinted with the color of the album cover of the playing song, or as it is when there is no album cover.
+  void ApplyAlbumCoverColors(const QPalette &system_palette) const;
+
+  // Whether the album cover colors are used, this is the saved setting.
+  void set_use_album_cover_color_set(const bool use_album_cover_color_set) { use_album_cover_color_set_ = use_album_cover_color_set; }
+
+  // Whether the album cover colors are used for the preview in the settings, instead of the saved setting, until it's reset.
+  void set_preview_album_cover_color_set(const std::optional<bool> preview_album_cover_color_set) { preview_album_cover_color_set_ = preview_album_cover_color_set; }
+
+ public Q_SLOTS:
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
+
  private:
+  void ColorSchemeChanged();
+
   QString default_style_;
   QPalette system_palette_;
+  bool use_album_cover_color_set_;
+  std::optional<bool> preview_album_cover_color_set_;
+  QColor album_cover_color_;
 };
 
 #endif  // APPEARANCE_H

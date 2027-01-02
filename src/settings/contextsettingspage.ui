@@ -209,6 +209,19 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="checkbox_synced_lyrics_scroll">
+        <property name="toolTip">
+         <string>Keep the current synchronized lyrics line in view during playback, scrolling is paused for a few seconds after scrolling manually</string>
+        </property>
+        <property name="text">
+         <string>Scroll to the current synchronized lyrics line</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="checkbox_search_cover">
         <property name="text">
          <string>Automatically search for album cover</string>
@@ -356,6 +369,59 @@
      </property>
      <layout class="QVBoxLayout" name="layout_synced_lyrics_style">
       <item>
+       <widget class="QCheckBox" name="checkbox_synced_lyrics_custom_font">
+        <property name="text">
+         <string>Use a different font</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QFormLayout" name="layout_synced_lyrics_font">
+        <item row="0" column="0">
+         <widget class="QLabel" name="label_synced_lyrics_font">
+          <property name="text">
+           <string>Font</string>
+          </property>
+          <property name="buddy">
+           <cstring>font_synced_lyrics</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QFontComboBox" name="font_synced_lyrics"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="label_synced_lyrics_font_size">
+          <property name="text">
+           <string>Font size</string>
+          </property>
+          <property name="buddy">
+           <cstring>font_size_synced_lyrics</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QDoubleSpinBox" name="font_size_synced_lyrics">
+          <property name="suffix">
+           <string> pt</string>
+          </property>
+          <property name="decimals">
+           <number>1</number>
+          </property>
+          <property name="minimum">
+           <double>2.000000000000000</double>
+          </property>
+          <property name="maximum">
+           <double>50.000000000000000</double>
+          </property>
+          <property name="singleStep">
+           <double>0.500000000000000</double>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
        <widget class="QCheckBox" name="checkbox_synced_lyrics_bold">
         <property name="text">
          <string>Bold</string>
@@ -369,6 +435,23 @@
        <widget class="QCheckBox" name="checkbox_synced_lyrics_italic">
         <property name="text">
          <string>Italic</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_synced_lyrics_underline">
+        <property name="text">
+         <string>Underline</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_synced_lyrics_album_cover_color">
+        <property name="toolTip">
+         <string>The other color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use color from the album cover of the playing song</string>
         </property>
        </widget>
       </item>
@@ -410,6 +493,16 @@
        </layout>
       </item>
       <item>
+       <widget class="QLabel" name="preview_synced_lyrics">
+        <property name="text">
+         <string>This is how the currently playing line looks</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QLabel" name="label_synced_lyrics_not_highlighted">
         <property name="text">
          <string>The currently playing line is not highlighted.</string>
@@ -417,6 +510,323 @@
         <property name="wordWrap">
          <bool>true</bool>
         </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="groupbox_translated_lyrics_style">
+     <property name="toolTip">
+      <string>Translation is turned on in the lyrics settings</string>
+     </property>
+     <property name="title">
+      <string>Translated lyrics</string>
+     </property>
+     <layout class="QVBoxLayout" name="layout_translated_lyrics_style">
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_custom_font">
+        <property name="text">
+         <string>Use a different font</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QFormLayout" name="layout_translated_lyrics_font">
+        <item row="0" column="0">
+         <widget class="QLabel" name="label_translated_lyrics_font">
+          <property name="text">
+           <string>Font</string>
+          </property>
+          <property name="buddy">
+           <cstring>font_translated_lyrics</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QFontComboBox" name="font_translated_lyrics"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="label_translated_lyrics_font_size">
+          <property name="text">
+           <string>Font size</string>
+          </property>
+          <property name="buddy">
+           <cstring>font_size_translated_lyrics</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QDoubleSpinBox" name="font_size_translated_lyrics">
+          <property name="suffix">
+           <string> pt</string>
+          </property>
+          <property name="decimals">
+           <number>1</number>
+          </property>
+          <property name="minimum">
+           <double>2.000000000000000</double>
+          </property>
+          <property name="maximum">
+           <double>50.000000000000000</double>
+          </property>
+          <property name="singleStep">
+           <double>0.500000000000000</double>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_bold">
+        <property name="text">
+         <string>Bold</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_italic">
+        <property name="text">
+         <string>Italic</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_underline">
+        <property name="text">
+         <string>Underline</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_album_cover_color">
+        <property name="toolTip">
+         <string>The other color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use color from the album cover of the playing song</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_system_color">
+        <property name="text">
+         <string>Use system text color</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="layout_translated_lyrics_color">
+        <item>
+         <widget class="QLabel" name="label_translated_lyrics_color">
+          <property name="text">
+           <string>Text color:</string>
+          </property>
+          <property name="buddy">
+           <cstring>select_translated_lyrics_color</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="select_translated_lyrics_color">
+          <property name="toolTip">
+           <string>Choose the text color for the translated lyrics lines</string>
+          </property>
+          <property name="accessibleName">
+           <string>Translated lyrics color</string>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="preview_translated_lyrics">
+        <property name="text">
+         <string>This is how the translated lines look</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="groupbox_current_translated_lyrics_style">
+     <property name="toolTip">
+      <string>Translation is turned on in the lyrics settings</string>
+     </property>
+     <property name="title">
+      <string>Translation of the currently playing line</string>
+     </property>
+     <layout class="QVBoxLayout" name="layout_current_translated_lyrics_style">
+      <item>
+       <widget class="QCheckBox" name="checkbox_current_translated_lyrics_custom_style">
+        <property name="text">
+         <string>Use a different style than for the other translated lines</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="widget_current_translated_lyrics_custom_style" native="true">
+        <layout class="QVBoxLayout" name="layout_current_translated_lyrics_custom_style">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_custom_font">
+           <property name="text">
+            <string>Use a different font</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QFormLayout" name="layout_current_translated_lyrics_font">
+           <item row="0" column="0">
+            <widget class="QLabel" name="label_current_translated_lyrics_font">
+             <property name="text">
+              <string>Font</string>
+             </property>
+             <property name="buddy">
+              <cstring>font_current_translated_lyrics</cstring>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QFontComboBox" name="font_current_translated_lyrics"/>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="label_current_translated_lyrics_font_size">
+             <property name="text">
+              <string>Font size</string>
+             </property>
+             <property name="buddy">
+              <cstring>font_size_current_translated_lyrics</cstring>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QDoubleSpinBox" name="font_size_current_translated_lyrics">
+             <property name="suffix">
+              <string> pt</string>
+             </property>
+             <property name="decimals">
+              <number>1</number>
+             </property>
+             <property name="minimum">
+              <double>2.000000000000000</double>
+             </property>
+             <property name="maximum">
+              <double>50.000000000000000</double>
+             </property>
+             <property name="singleStep">
+              <double>0.500000000000000</double>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_bold">
+           <property name="text">
+            <string>Bold</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_italic">
+           <property name="text">
+            <string>Italic</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_underline">
+           <property name="text">
+            <string>Underline</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_album_cover_color">
+           <property name="toolTip">
+            <string>The other color is used when there is no album cover</string>
+           </property>
+           <property name="text">
+            <string>Use color from the album cover of the playing song</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_system_color">
+           <property name="text">
+            <string>Use system text color</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="layout_current_translated_lyrics_color">
+           <item>
+            <widget class="QLabel" name="label_current_translated_lyrics_color">
+             <property name="text">
+              <string>Text color:</string>
+             </property>
+             <property name="buddy">
+              <cstring>select_current_translated_lyrics_color</cstring>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="select_current_translated_lyrics_color">
+             <property name="toolTip">
+              <string>Choose the text color for the translation of the current synchronized lyrics line</string>
+             </property>
+             <property name="accessibleName">
+              <string>Currently playing translated lyrics color</string>
+             </property>
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QLabel" name="preview_current_translated_lyrics">
+           <property name="text">
+            <string>This is how the translation of the currently playing line looks</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </widget>
       </item>
      </layout>
@@ -722,6 +1132,7 @@
   <tabstop>checkbox_song_lyrics</tabstop>
   <tabstop>checkbox_synced_lyrics</tabstop>
   <tabstop>checkbox_synced_lyrics_click_to_seek</tabstop>
+  <tabstop>checkbox_synced_lyrics_scroll</tabstop>
   <tabstop>checkbox_search_cover</tabstop>
   <tabstop>checkbox_search_lyrics</tabstop>
   <tabstop>font_headline</tabstop>
@@ -730,10 +1141,34 @@
   <tabstop>font_normal</tabstop>
   <tabstop>font_size_normal</tabstop>
   <tabstop>preview_normal</tabstop>
+  <tabstop>checkbox_synced_lyrics_custom_font</tabstop>
+  <tabstop>font_synced_lyrics</tabstop>
+  <tabstop>font_size_synced_lyrics</tabstop>
   <tabstop>checkbox_synced_lyrics_bold</tabstop>
   <tabstop>checkbox_synced_lyrics_italic</tabstop>
+  <tabstop>checkbox_synced_lyrics_underline</tabstop>
+  <tabstop>checkbox_synced_lyrics_album_cover_color</tabstop>
   <tabstop>checkbox_synced_lyrics_system_color</tabstop>
   <tabstop>select_synced_lyrics_color</tabstop>
+  <tabstop>checkbox_translated_lyrics_custom_font</tabstop>
+  <tabstop>font_translated_lyrics</tabstop>
+  <tabstop>font_size_translated_lyrics</tabstop>
+  <tabstop>checkbox_translated_lyrics_bold</tabstop>
+  <tabstop>checkbox_translated_lyrics_italic</tabstop>
+  <tabstop>checkbox_translated_lyrics_underline</tabstop>
+  <tabstop>checkbox_translated_lyrics_album_cover_color</tabstop>
+  <tabstop>checkbox_translated_lyrics_system_color</tabstop>
+  <tabstop>select_translated_lyrics_color</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_custom_style</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_custom_font</tabstop>
+  <tabstop>font_current_translated_lyrics</tabstop>
+  <tabstop>font_size_current_translated_lyrics</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_bold</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_italic</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_underline</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_album_cover_color</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_system_color</tabstop>
+  <tabstop>select_current_translated_lyrics_color</tabstop>
  </tabstops>
  <resources/>
  <connections/>

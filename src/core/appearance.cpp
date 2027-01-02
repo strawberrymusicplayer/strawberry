@@ -19,19 +19,35 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QApplication>
+#include <QCoreApplication>
 #include <QObject>
+#include <QPointer>
+#include <QEvent>
+#include <QWidget>
 #include <QThread>
 #include <QList>
 #include <QMap>
 #include <QPalette>
 #include <QColor>
+#include <QGuiApplication>
+#include <QStyleHints>
 
 #include "settings/settings.h"
 #include "appearance.h"
 #include "constants/appearancesettings.h"
+#include "utilities/colorutils.h"
 
-Appearance::Appearance(QObject *parent) : QObject(parent), system_palette_(QApplication::palette()) {}
+Appearance::Appearance(QObject *parent) : QObject(parent), system_palette_(QApplication::palette()), use_album_cover_color_set_(false) {
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+  // Queued, so the system colors are updated first.
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Appearance::ColorSchemeChanged, Qt::QueuedConnection);
+#endif
+
+}
 
 namespace {
 
@@ -58,6 +74,33 @@ QPalette::ColorRole BackgroundRoleForTextRole(const QPalette::ColorRole color_ro
 QColor DimmedTextColor(const QColor &text_color, const QColor &background_color) {
 
   return QColor((text_color.red() + background_color.red()) / 2, (text_color.green() + background_color.green()) / 2, (text_color.blue() + background_color.blue()) / 2);
+
+}
+
+// Returns the background color with the hue of the other color, the lightness is only changed a little.
+QColor TintedColor(const QColor &background_color, const QColor &color) {
+
+  // Black and white can't have a hue, so the range of the lightness is a bit smaller, which also keeps the difference between the backgrounds.
+  const float lightness = 0.06F + background_color.lightnessF() * 0.91F;
+  const float saturation = color.hslSaturationF() * (Utilities::IsColorDark(background_color) ? 0.4F : 0.6F);
+
+  // The hue is negative for grays.
+  return QColor::fromHslF(std::max(color.hslHueF(), 0.0F), saturation, lightness);
+
+}
+
+// When the system palette is set, the platform theme sets its own colors on some widgets, such as lists and buttons.
+// Qt only updates them again when the palette of their window changes, which it doesn't when the same colors are set again, so update all widgets.
+void UpdateWidgetPalettes() {
+
+  const QWidgetList all_widgets = QApplication::allWidgets();
+  const QList<QPointer<QWidget>> widgets(all_widgets.constBegin(), all_widgets.constEnd());
+  for (const QPointer<QWidget> &widget : widgets) {
+    if (widget) {
+      QEvent event(QEvent::ApplicationPaletteChange);
+      QCoreApplication::sendEvent(widget, &event);
+    }
+  }
 
 }
 
@@ -111,7 +154,12 @@ void Appearance::LoadCustomPaletteColors() {
   s.beginGroup(AppearanceSettings::kSettingsGroup);
   const bool use_custom_color_set = s.value(AppearanceSettings::kUseCustomColorSet).toBool();
 
-  if (use_custom_color_set) {
+  use_album_cover_color_set_ = s.value(AppearanceSettings::kUseAlbumCoverColorSet, false).toBool();
+
+  if (use_album_cover_color_set_) {
+    ApplyAlbumCoverColors(system_palette_);
+  }
+  else if (use_custom_color_set) {
     QMap<QPalette::ColorRole, QColor> colors;
     for (const ColorRole &color_role : ColorRoles()) {
       const QVariant value = s.value(color_role.settings_key);
@@ -155,5 +203,75 @@ void Appearance::SetCustomPaletteColors(const QMap<QPalette::ColorRole, QColor> 
   }
 
   QApplication::setPalette(palette);
+  UpdateWidgetPalettes();
+
+}
+
+QMap<QPalette::ColorRole, QColor> Appearance::AlbumCoverColors(const QPalette &palette, const QColor &color) {
+
+  constexpr float kTextContrast = 7.0F;
+  constexpr float kLinkContrast = 4.5F;
+  constexpr float kHighlightedTextContrast = 4.5F;
+  constexpr float kLowContrast = 3.0F;
+
+  QMap<QPalette::ColorRole, QColor> colors;
+
+  for (const QPalette::ColorRole role : {QPalette::Window, QPalette::Base, QPalette::AlternateBase, QPalette::Button, QPalette::ToolTipBase}) {
+    colors.insert(role, TintedColor(palette.color(QPalette::Active, role), color));
+  }
+
+  const auto add_text_color = [&palette, &colors](const QPalette::ColorRole role, const QPalette::ColorRole background_role, const float contrast) {
+    colors.insert(role, Utilities::ColorWithContrast(palette.color(QPalette::Active, role), colors.value(background_role), contrast));
+  };
+  add_text_color(QPalette::WindowText, QPalette::Window, kTextContrast);
+  add_text_color(QPalette::Text, QPalette::Base, kTextContrast);
+  add_text_color(QPalette::ButtonText, QPalette::Button, kTextContrast);
+  add_text_color(QPalette::ToolTipText, QPalette::ToolTipBase, kTextContrast);
+  add_text_color(QPalette::BrightText, QPalette::Window, kLowContrast);
+  add_text_color(QPalette::Link, QPalette::Base, kLinkContrast);
+  // The placeholder text of the system is often transparent, which the contrast doesn't take into account.
+  colors.insert(QPalette::PlaceholderText, Utilities::ColorWithContrast(DimmedTextColor(colors.value(QPalette::Text), colors.value(QPalette::Base)), colors.value(QPalette::Base), kLowContrast));
+
+  const QColor highlight_color = Utilities::ColorWithContrast(color, colors.value(QPalette::Base), kLowContrast);
+  colors.insert(QPalette::Highlight, highlight_color);
+  colors.insert(QPalette::HighlightedText, Utilities::ColorContrast(highlight_color, Qt::white) >= kHighlightedTextContrast ? QColor(Qt::white) : QColor(Qt::black));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  colors.insert(QPalette::Accent, highlight_color);
+#endif
+
+  return colors;
+
+}
+
+void Appearance::ApplyAlbumCoverColors(const QPalette &system_palette) const {
+
+  // The current system colors can be different from the saved system palette, so get them by applying it.
+  QApplication::setPalette(system_palette);
+  if (album_cover_color_.isValid()) {
+    SetCustomPaletteColors(AlbumCoverColors(QApplication::palette(), album_cover_color_));
+  }
+  else {
+    UpdateWidgetPalettes();
+  }
+
+}
+
+// Qt only updates the colors which are not set by the application, so the album cover colors are created again from the new system colors.
+void Appearance::ColorSchemeChanged() {
+
+  if (preview_album_cover_color_set_.value_or(use_album_cover_color_set_) && album_cover_color_.isValid()) {
+    ApplyAlbumCoverColors(system_palette_);
+  }
+
+}
+
+void Appearance::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+  if (preview_album_cover_color_set_.value_or(use_album_cover_color_set_)) {
+    ApplyAlbumCoverColors(system_palette_);
+  }
 
 }

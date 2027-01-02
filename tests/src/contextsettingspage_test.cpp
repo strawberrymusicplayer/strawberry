@@ -64,11 +64,28 @@ class ContextSettingsPageTest : public ::testing::Test {
       {u"checkbox_song_lyrics"_s, ContextSettings::kDefaultSongLyrics},
       {u"checkbox_synced_lyrics"_s, ContextSettings::kDefaultSyncedLyrics},
       {u"checkbox_synced_lyrics_click_to_seek"_s, ContextSettings::kDefaultSyncedLyricsClickToSeek},
+      {u"checkbox_synced_lyrics_scroll"_s, ContextSettings::kDefaultSyncedLyricsScroll},
       {u"checkbox_search_cover"_s, MainWindowSettings::kDefaultSearchForCoverAuto},
       {u"checkbox_search_lyrics"_s, ContextSettings::kDefaultSearchLyrics},
       {u"checkbox_synced_lyrics_bold"_s, ContextSettings::kDefaultSyncedLyricsBold},
       {u"checkbox_synced_lyrics_italic"_s, ContextSettings::kDefaultSyncedLyricsItalic},
+      {u"checkbox_synced_lyrics_underline"_s, ContextSettings::kDefaultSyncedLyricsUnderline},
       {u"checkbox_synced_lyrics_system_color"_s, ContextSettings::kDefaultSyncedLyricsSystemColor},
+      {u"checkbox_synced_lyrics_album_cover_color"_s, ContextSettings::kDefaultSyncedLyricsAlbumCoverColor},
+      {u"checkbox_synced_lyrics_custom_font"_s, ContextSettings::kDefaultSyncedLyricsCustomFont},
+      {u"checkbox_translated_lyrics_bold"_s, ContextSettings::kDefaultTranslatedLyricsBold},
+      {u"checkbox_translated_lyrics_italic"_s, ContextSettings::kDefaultTranslatedLyricsItalic},
+      {u"checkbox_translated_lyrics_underline"_s, ContextSettings::kDefaultTranslatedLyricsUnderline},
+      {u"checkbox_translated_lyrics_custom_font"_s, ContextSettings::kDefaultTranslatedLyricsCustomFont},
+      {u"checkbox_translated_lyrics_system_color"_s, ContextSettings::kDefaultTranslatedLyricsSystemColor},
+      {u"checkbox_translated_lyrics_album_cover_color"_s, ContextSettings::kDefaultTranslatedLyricsAlbumCoverColor},
+      {u"checkbox_current_translated_lyrics_custom_style"_s, ContextSettings::kDefaultCurrentTranslatedLyricsCustomStyle},
+      {u"checkbox_current_translated_lyrics_bold"_s, ContextSettings::kDefaultCurrentTranslatedLyricsBold},
+      {u"checkbox_current_translated_lyrics_italic"_s, ContextSettings::kDefaultTranslatedLyricsItalic},
+      {u"checkbox_current_translated_lyrics_underline"_s, ContextSettings::kDefaultTranslatedLyricsUnderline},
+      {u"checkbox_current_translated_lyrics_custom_font"_s, ContextSettings::kDefaultTranslatedLyricsCustomFont},
+      {u"checkbox_current_translated_lyrics_system_color"_s, ContextSettings::kDefaultTranslatedLyricsSystemColor},
+      {u"checkbox_current_translated_lyrics_album_cover_color"_s, ContextSettings::kDefaultTranslatedLyricsAlbumCoverColor},
     };
   }
 
@@ -110,6 +127,23 @@ TEST_F(ContextSettingsPageTest, ClickToSeekIsOffByDefaultAndSaved) {
   ContextSettingsPage page(nullptr);
   page.Load();
   EXPECT_TRUE(CheckBox(&page, u"checkbox_synced_lyrics_click_to_seek"_s)->isChecked());
+
+}
+
+// The settings page is loaded again when the settings are opened after clicking Cancel, then changes which were not saved are gone.
+TEST_F(ContextSettingsPageTest, CanceledChangesAreNotKept) {
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  const QStringList names = QStringList() << u"checkbox_synced_lyrics_album_cover_color"_s << u"checkbox_synced_lyrics_bold"_s;
+  for (const QString &name : names) {
+    QCheckBox *checkbox = CheckBox(&page, name);
+    ASSERT_NE(nullptr, checkbox);
+    const bool checked = checkbox->isChecked();
+    checkbox->setChecked(!checked);
+    page.Load();
+    EXPECT_EQ(checked, checkbox->isChecked());
+  }
 
 }
 

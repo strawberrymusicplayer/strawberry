@@ -67,6 +67,9 @@ class MoodbarProxyStyle : public QProxyStyle {
 
   void SetShowMoodbar(const bool show);
 
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
+
  Q_SIGNALS:
   void StyleChanged();
 
@@ -98,6 +101,7 @@ class MoodbarProxyStyle : public QProxyStyle {
   bool show_;
   QByteArray data_;
   MoodbarSettings::Style moodbar_style_;
+  QColor album_cover_color_;
 
   State state_;
   QTimeLine *fade_timeline_;

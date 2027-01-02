@@ -27,6 +27,7 @@
 #include <QSize>
 #include <QSizePolicy>
 #include <QSlider>
+#include <QTest>
 #include <QStyle>
 #include <QStyleOptionSlider>
 #include <QImage>
@@ -42,6 +43,7 @@
 #include "test_utils.h"
 #include "settings/settings.h"
 #include "constants/waveformsettings.h"
+#include "utilities/colorutils.h"
 
 #include "waveform/waveformbuilder.h"
 #include "waveform/waveformproxystyle.h"
@@ -423,6 +425,52 @@ QImage FadeWithPalette(const bool fade_in, const QPalette &other_palette, const 
   grab_at(fade_in ? 300 : 700);
   if (change_while_fading) slider.setPalette(other_palette);
   return grab_at(600);
+
+}
+
+TEST(WaveformProxyStyleTest, AlbumCoverColorChangesWaveform) {
+
+  QStandardPaths::setTestModeEnabled(true);
+  {
+    Settings s;
+    s.beginGroup(WaveformSettings::kSettingsGroup);
+    s.setValue(WaveformSettings::kAlbumCoverColor, true);
+  }
+
+  QSlider slider;
+  slider.resize(200, 40);
+  WaveformProxyStyle *style = new WaveformProxyStyle(&slider);
+  style->SetWaveformData(MakeTestBlob(200, -80, 80, 127.0F));
+  style->SetShowWaveform(true);
+  QTest::qWait(1300);
+
+  const auto middle_color = [&slider, style]() {
+    QStyleOptionSlider opt;
+    opt.initFrom(&slider);
+    opt.rect = QRect(0, 0, 200, 40);
+    opt.minimum = 0;
+    opt.maximum = 200;
+    opt.sliderValue = 0;
+    QImage image(200, 40, QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    style->drawComplexControl(QStyle::CC_Slider, &opt, &p, &slider);
+    p.end();
+    return image.pixelColor(100, 20);
+  };
+
+  const QColor system_color = middle_color();
+  const QColor cover_color = Utilities::ColorWithContrast(QColor(160, 20, 90), slider.palette().color(QPalette::Active, QPalette::Window), 3.0F);
+  style->SetAlbumCoverColor(QColor(160, 20, 90));
+  EXPECT_EQ(cover_color.rgb(), middle_color().rgb());
+  style->SetAlbumCoverColor(QColor());
+  EXPECT_EQ(system_color, middle_color());
+
+  Settings s;
+  s.beginGroup(WaveformSettings::kSettingsGroup);
+  s.remove(WaveformSettings::kAlbumCoverColor);
+  s.endGroup();
+  delete style;
 
 }
 

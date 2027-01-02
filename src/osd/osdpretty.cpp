@@ -68,6 +68,7 @@
 #  include <LayerShellQt/Window>
 #endif
 
+#include "utilities/colorutils.h"
 #include "osdpretty.h"
 #include "ui_osdpretty.h"
 
@@ -180,6 +181,7 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       ui_(new Ui_OSDPretty),
       mode_(mode),
       background_color_(OSDPrettySettings::kDefaultBackgroundColor),
+      background_album_cover_color_(false),
       background_opacity_(OSDPrettySettings::kDefaultBackgroundOpacity),
       popup_screen_(nullptr),
       disable_duration_(OSDPrettySettings::kDefaultDisableDuration),
@@ -547,6 +549,7 @@ void OSDPretty::Load() {
   s.beginGroup(OSDPrettySettings::kSettingsGroup);
   foreground_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kForegroundColor, OSDPrettySettings::kDefaultForegroundColor).toInt()));
   background_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor, OSDPrettySettings::kDefaultBackgroundColor).toInt()));
+  background_album_cover_color_ = s.value(OSDPrettySettings::kBackgroundAlbumCoverColor, false).toBool();
   background_opacity_ = s.value(OSDPrettySettings::kBackgroundOpacity, OSDPrettySettings::kDefaultBackgroundOpacity).toDouble();
   font_.fromString(s.value(OSDPrettySettings::kFont, QLatin1String(OSDPrettySettings::kDefaultFont)).toString());
   disable_duration_ = s.value(OSDPrettySettings::kDisableDuration, OSDPrettySettings::kDefaultDisableDuration).toBool();
@@ -600,6 +603,12 @@ QRect OSDPretty::BoxBorder() const {
   return rect().adjusted(kDropShadowSize, kDropShadowSize, -kDropShadowSize, -kDropShadowSize);
 }
 
+QColor OSDPretty::BoxColor() const {
+
+  return background_album_cover_color_ && album_cover_color_.isValid() ? Utilities::ColorWithContrast(album_cover_color_, foreground_color_, 4.5F) : background_color_;
+
+}
+
 void OSDPretty::paintEvent(QPaintEvent *e) {
 
   Q_UNUSED(e)
@@ -649,7 +658,8 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
   }
 
   // Box background
-  p.setBrush(background_color_);
+  const QColor box_color = BoxColor();
+  p.setBrush(box_color);
   p.setPen(QPen());
   p.setOpacity(background_opacity_);
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
@@ -666,15 +676,19 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
   p.setClipping(false);
 
   // Gradient overlay
+  // A light gradient makes light text hard to read, so with the color of the album cover it's dark when the text is lighter than the box.
+  const bool album_cover_color = background_album_cover_color_ && album_cover_color_.isValid();
+  const bool dark_gradient = album_cover_color && Utilities::ColorContrast(foreground_color_, Qt::black) > Utilities::ColorContrast(box_color, Qt::black);
+  const int gradient_color = dark_gradient ? 0 : 255;
   QLinearGradient gradient(0, 0, 0, height());
-  gradient.setColorAt(0, QColor(255, 255, 255, kGradientTopAlpha));
-  gradient.setColorAt(1, QColor(255, 255, 255, kGradientBottomAlpha));
+  gradient.setColorAt(0, QColor(gradient_color, gradient_color, gradient_color, kGradientTopAlpha));
+  gradient.setColorAt(1, QColor(gradient_color, gradient_color, gradient_color, kGradientBottomAlpha));
   p.setBrush(gradient);
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
 
   // Box border
   p.setBrush(QBrush());
-  p.setPen(QPen(background_color_.darker(150), 2));
+  p.setPen(QPen(box_color.darker(150), 2));
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
 
 }
@@ -1086,6 +1100,16 @@ void OSDPretty::set_background_color(const QRgb color) {
   if (isVisible()) update();
 }
 
+void OSDPretty::set_background_album_cover_color(const bool background_album_cover_color) {
+  background_album_cover_color_ = background_album_cover_color;
+  if (isVisible()) update();
+}
+
+void OSDPretty::set_album_cover_color(const QColor &color) {
+  album_cover_color_ = color;
+  if (isVisible() && background_album_cover_color_) update();
+}
+
 void OSDPretty::set_background_opacity(const qreal opacity) {
   background_opacity_ = opacity;
   if (isVisible()) update();
@@ -1101,6 +1125,9 @@ void OSDPretty::set_foreground_color(const QRgb color) {
 
   ui_->summary->setPalette(p);
   ui_->message->setPalette(p);
+
+  // The color of the album cover depends on the color of the text.
+  if (isVisible()) update();
 
 }
 

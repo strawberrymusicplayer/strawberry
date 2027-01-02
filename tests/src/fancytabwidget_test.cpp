@@ -24,6 +24,7 @@
 #include <QCoreApplication>
 #include <QWidget>
 #include <QString>
+#include <QVariant>
 #include <QIcon>
 #include <QImage>
 #include <QPixmap>
@@ -42,6 +43,9 @@
 #include <QTest>
 
 #include "utilities/styleutils.h"
+#include "constants/appearancesettings.h"
+#include "settings/settings.h"
+#include "utilities/colorutils.h"
 #include "widgets/fancytabwidget.h"
 #include "widgets/fancytabbar.h"
 
@@ -107,6 +111,46 @@ int PaintsAfterMouseMove(QWidget *widget, PaintCounter *paint_counter, const QPo
   QCoreApplication::sendEvent(widget, &move_event);
   QTest::qWait(20);
   return paint_counter->count() - count;
+
+}
+
+TEST(FancyTabWidgetTest, AlbumCoverColor) {
+
+  const auto set_setting = [](const char *key, const QVariant &value) {
+    Settings s;
+    s.beginGroup(AppearanceSettings::kSettingsGroup);
+    s.setValue(key, value);
+  };
+  const QScopeGuard remove_settings([]() {
+    Settings s;
+    s.remove(QLatin1String(AppearanceSettings::kSettingsGroup));
+  });
+  set_setting(AppearanceSettings::kTabBarSystemColor, true);
+  set_setting(AppearanceSettings::kTabBarGradient, false);
+
+  FancyTabWidget tabs;
+  tabs.AddTab(new QWidget, u"a"_s, QIcon(), u"A"_s);
+  tabs.SetMode(FancyTabWidget::Mode::LargeSidebar);
+  tabs.resize(400, 600);
+  tabs.ReloadSettings();
+  const auto background_color = [&tabs]() { return tabs.grab().toImage().pixelColor(10, 550); };
+  const QColor system_color = background_color();
+
+  // The color is not used until it's turned on.
+  const QColor cover_color(120, 20, 60);
+  tabs.SetAlbumCoverColor(cover_color);
+  EXPECT_EQ(system_color, background_color());
+  set_setting(AppearanceSettings::kTabBarAlbumCoverColor, true);
+  tabs.ReloadSettings();
+  EXPECT_EQ(cover_color, background_color());
+
+  // White text is readable on the color of a light cover.
+  tabs.SetAlbumCoverColor(QColor(250, 240, 120));
+  EXPECT_GE(Utilities::ColorContrast(background_color(), Qt::white), 3.9F);
+
+  // Without a cover the system color is used.
+  tabs.SetAlbumCoverColor(QColor());
+  EXPECT_EQ(system_color, background_color());
 
 }
 

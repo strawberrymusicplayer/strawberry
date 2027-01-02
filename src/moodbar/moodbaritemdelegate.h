@@ -58,6 +58,7 @@ class MoodbarItemDelegate : public QItemDelegate {
 
  private Q_SLOTS:
   void ReloadSettings();
+  void SetAlbumCoverColor(const QColor &color);
 
  Q_SIGNALS:
   void StyleChanged();
@@ -106,6 +107,7 @@ class MoodbarItemDelegate : public QItemDelegate {
   QCache<QUrl, Data> data_;
 
   MoodbarSettings::Style style_;
+  QColor album_cover_color_;
 };
 
 #endif  // MOODBARITEMDELEGATE_H

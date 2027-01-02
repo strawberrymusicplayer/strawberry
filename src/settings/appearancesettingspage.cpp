@@ -23,6 +23,8 @@
 
 #include <utility>
 
+#include <optional>
+
 #include <QApplication>
 #include <QGuiApplication>
 #include <QWidget>
@@ -71,6 +73,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
       system_palette_(appearance->system_palette()),
       original_dark_mode_(false),
       original_use_custom_color_set_(false),
+      original_use_album_cover_color_set_(false),
       background_image_type_(BackgroundImageType::Default) {
 
   ui_->setupUi(this);
@@ -92,16 +95,18 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
 
   QObject::connect(ui_->checkbox_dark_mode, &QCheckBox::toggled, this, &AppearanceSettingsPage::DarkModeToggled);
 
-  QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::UseCustomColorSetOptionChanged);
+  QObject::connect(ui_->use_system_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
+  QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
+  QObject::connect(ui_->use_album_cover_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
   QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, ui_->widget_custom_colors, &QWidget::setEnabled);
   QObject::connect(ui_->button_dark_colors, &QPushButton::pressed, this, &AppearanceSettingsPage::SetDarkColors);
   QObject::connect(ui_->button_reset_colors, &QPushButton::pressed, this, &AppearanceSettingsPage::ResetToDefaultColors);
 
   QObject::connect(ui_->select_tabbar_color, &QPushButton::pressed, this, &AppearanceSettingsPage::TabBarSelectBGColor);
-  QObject::connect(ui_->tabbar_system_color, &QRadioButton::toggled, this, &AppearanceSettingsPage::TabBarSystemColor);
+  QObject::connect(ui_->tabbar_custom_color, &QRadioButton::toggled, this, &AppearanceSettingsPage::TabBarCustomColor);
 
   QObject::connect(ui_->select_playlist_playing_song_color, &QPushButton::pressed, this, &AppearanceSettingsPage::PlaylistPlayingSongSelectColor);
-  QObject::connect(ui_->playlist_playing_song_color_system, &QRadioButton::toggled, this, &AppearanceSettingsPage::PlaylistPlayingSongColorSystem);
+  QObject::connect(ui_->playlist_playing_song_color_custom, &QRadioButton::toggled, this, &AppearanceSettingsPage::PlaylistPlayingSongColorCustom);
 
   QObject::connect(ui_->use_default_background, &QRadioButton::toggled, ui_->widget_background_image_options, &AppearanceSettingsPage::setDisabled);
   QObject::connect(ui_->use_no_background, &QRadioButton::toggled, ui_->widget_background_image_options, &AppearanceSettingsPage::setDisabled);
@@ -132,7 +137,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
 
 }
 
-AppearanceSettingsPage::~AppearanceSettingsPage() = default;
+AppearanceSettingsPage::~AppearanceSettingsPage() { appearance_->set_preview_album_cover_color_set(std::nullopt); }
 
 void AppearanceSettingsPage::Load() {
 
@@ -154,10 +159,13 @@ void AppearanceSettingsPage::Load() {
   ui_->checkbox_dark_mode->setChecked(original_dark_mode_);
 
   // Colors
-  const QPalette palette = QApplication::palette();
-
   // Keep in mind originals colors, in case the user clicks on Cancel, to be able to restore colors
   original_use_custom_color_set_ = s.value(kUseCustomColorSet, kDefaultUseCustomColorSet).toBool();
+  original_use_album_cover_color_set_ = s.value(kUseAlbumCoverColorSet, false).toBool();
+  if (original_use_album_cover_color_set_) original_use_custom_color_set_ = false;
+
+  // The custom colors start with the system colors, not with the colors of the album cover.
+  const QPalette palette = original_use_album_cover_color_set_ ? system_palette_ : QApplication::palette();
 
   current_colors_.clear();
   for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
@@ -174,19 +182,25 @@ void AppearanceSettingsPage::Load() {
   UpdateColorSelectorsColors();
 
   // Tabbar background color
-  bool tabbar_system_color = s.value(kTabBarSystemColor, kDefaultTabBarSystemColor).toBool();
+  const bool tabbar_album_cover_color = s.value(kTabBarAlbumCoverColor, false).toBool();
+  const bool tabbar_system_color = !tabbar_album_cover_color && s.value(kTabBarSystemColor, kDefaultTabBarSystemColor).toBool();
   ui_->tabbar_gradient->setChecked(s.value(kTabBarGradient, kDefaultTabBarGradient).toBool());
   ui_->tabbar_system_color->setChecked(tabbar_system_color);
-  ui_->tabbar_custom_color->setChecked(!tabbar_system_color);
+  ui_->tabbar_album_cover_color->setChecked(tabbar_album_cover_color);
+  ui_->tabbar_custom_color->setChecked(!tabbar_system_color && !tabbar_album_cover_color);
 
   current_tabbar_bg_color_ = s.value(kTabBarColor, FancyTabWidget::DefaultTabbarBgColor()).value<QColor>();
 
   UpdateColorSelectorColor(ui_->select_tabbar_color, current_tabbar_bg_color_);
-  TabBarSystemColor(ui_->tabbar_system_color->isChecked());
+  TabBarCustomColor(ui_->tabbar_custom_color->isChecked());
 
   // Currently playing song color
   current_playlist_playing_song_color_ = s.value(kPlaylistPlayingSongColor).value<QColor>();
-  if (current_playlist_playing_song_color_.isValid()) {
+  if (s.value(kPlaylistPlayingSongAlbumCoverColor, false).toBool()) {
+    ui_->playlist_playing_song_color_album_cover->setChecked(true);
+    current_playlist_playing_song_color_ = Utilities::StyleHighlightColor();
+  }
+  else if (current_playlist_playing_song_color_.isValid()) {
     ui_->playlist_playing_song_color_custom->setChecked(true);
   }
   else {
@@ -194,7 +208,7 @@ void AppearanceSettingsPage::Load() {
     current_playlist_playing_song_color_ = Utilities::StyleHighlightColor();
   }
   UpdateColorSelectorColor(ui_->select_playlist_playing_song_color, current_playlist_playing_song_color_);
-  PlaylistPlayingSongColorSystem(ui_->playlist_playing_song_color_system->isChecked());
+  PlaylistPlayingSongColorCustom(ui_->playlist_playing_song_color_custom->isChecked());
 
   // Playlist background image
   {
@@ -203,7 +217,8 @@ void AppearanceSettingsPage::Load() {
   }
   background_image_filename_ = s.value(kBackgroundImageFilename).toString();
 
-  ui_->use_system_color_set->setChecked(!original_use_custom_color_set_);
+  ui_->use_system_color_set->setChecked(!original_use_custom_color_set_ && !original_use_album_cover_color_set_);
+  ui_->use_album_cover_color_set->setChecked(original_use_album_cover_color_set_);
   ui_->use_custom_color_set->setChecked(original_use_custom_color_set_);
   ui_->widget_custom_colors->setEnabled(original_use_custom_color_set_);
 
@@ -290,26 +305,38 @@ void AppearanceSettingsPage::Save() {
 
   // Colors
   const bool use_custom_color_set = Utilities::StyleHasCustomPaletteColorsSupport(selected_style) && ui_->use_custom_color_set->isChecked();
+  const bool use_album_cover_color_set = Utilities::StyleHasCustomPaletteColorsSupport(selected_style) && ui_->use_album_cover_color_set->isChecked();
   s.setValue(kUseCustomColorSet, use_custom_color_set);
+  s.setValue(kUseAlbumCoverColorSet, use_album_cover_color_set);
   if (use_custom_color_set) {
+    // The colors can have changed since they were chosen, when another song started and the album cover colors were used before.
+    ApplyCustomColors();
     for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
       s.setValue(color_role.settings_key, current_colors_.value(color_role.role));
     }
   }
   else {
-    QApplication::setPalette(system_palette_);
+    if (use_album_cover_color_set) {
+      appearance_->ApplyAlbumCoverColors(system_palette_);
+    }
+    else {
+      QApplication::setPalette(system_palette_);
+    }
     for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
       s.remove(color_role.settings_key);
     }
   }
 
   // Tabbar background color
-  s.setValue(kTabBarSystemColor, ui_->tabbar_system_color->isChecked());
+  // The system color is used when there is no album cover.
+  s.setValue(kTabBarSystemColor, !ui_->tabbar_custom_color->isChecked());
+  s.setValue(kTabBarAlbumCoverColor, ui_->tabbar_album_cover_color->isChecked());
   s.setValue(kTabBarGradient, ui_->tabbar_gradient->isChecked());
   s.setValue(kTabBarColor, current_tabbar_bg_color_);
 
   // Currently playing song color
-  if (ui_->playlist_playing_song_color_system->isChecked()) {
+  s.setValue(kPlaylistPlayingSongAlbumCoverColor, ui_->playlist_playing_song_color_album_cover->isChecked());
+  if (!ui_->playlist_playing_song_color_custom->isChecked()) {
     s.setValue(kPlaylistPlayingSongColor, QColor());
   }
   else {
@@ -362,11 +389,14 @@ void AppearanceSettingsPage::Save() {
   s.endGroup();
 
   appearance_->set_system_palette(system_palette_);
+  appearance_->set_use_album_cover_color_set(use_album_cover_color_set);
+  appearance_->set_preview_album_cover_color_set(std::nullopt);
 
   // Cancel restores the look of the saved settings, these are the saved settings now, so clicking Cancel after Apply doesn't change the look back to how it was when the dialog was opened while keeping the settings.
   original_style_ = QApplication::style() ? QApplication::style()->objectName() : QString();
   original_dark_mode_ = dark_mode;
   original_use_custom_color_set_ = use_custom_color_set;
+  original_use_album_cover_color_set_ = use_album_cover_color_set;
   original_colors_ = current_colors_;
   original_tabbar_bg_color_ = current_tabbar_bg_color_;
   original_background_image_filename_ = background_image_filename_;
@@ -375,6 +405,8 @@ void AppearanceSettingsPage::Save() {
 }
 
 void AppearanceSettingsPage::Cancel() {
+
+  appearance_->set_preview_album_cover_color_set(std::nullopt);
 
   const QString current_style = QApplication::style() ? QApplication::style()->objectName() : QString();
   if (original_style_.compare(current_style, Qt::CaseInsensitive) != 0) {
@@ -386,7 +418,11 @@ void AppearanceSettingsPage::Cancel() {
 #endif
 
   if (original_use_custom_color_set_) {
+    QApplication::setPalette(system_palette_);
     Appearance::SetCustomPaletteColors(original_colors_);
+  }
+  else if (original_use_album_cover_color_set_) {
+    appearance_->ApplyAlbumCoverColors(system_palette_);
   }
   else {
     QApplication::setPalette(system_palette_);
@@ -445,8 +481,8 @@ void AppearanceSettingsPage::SetStyle(const QString &new_style, const bool apply
   if (style_changed) {
     QApplication::setPalette(QPalette());
     system_palette_ = QApplication::palette();
-    if (ui_->use_custom_color_set->isChecked()) {
-      ApplyCustomColors();
+    if (!ui_->use_system_color_set->isChecked()) {
+      ApplyColorSet();
     }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QGuiApplication::styleHints()->setColorScheme(dark_mode_support && ui_->checkbox_dark_mode->isChecked() ? Qt::ColorScheme::Dark : Qt::ColorScheme::Unknown);
@@ -541,7 +577,28 @@ void AppearanceSettingsPage::SelectColor(const QPalette::ColorRole role) {
 
 // Apply current_colors_ to the application palette (live preview).
 void AppearanceSettingsPage::ApplyCustomColors() {
+
+  // The album cover colors also have a highlight color, which is not one of the custom colors.
+  QApplication::setPalette(system_palette_);
   Appearance::SetCustomPaletteColors(current_colors_);
+
+}
+
+void AppearanceSettingsPage::ApplyColorSet() {
+
+  // The next album cover only changes the colors when the album cover colors are selected.
+  appearance_->set_preview_album_cover_color_set(ui_->use_album_cover_color_set->isChecked());
+
+  if (ui_->use_custom_color_set->isChecked()) {
+    ApplyCustomColors();
+  }
+  else if (ui_->use_album_cover_color_set->isChecked()) {
+    appearance_->ApplyAlbumCoverColors(system_palette_);
+  }
+  else {
+    QApplication::setPalette(system_palette_);
+  }
+
 }
 
 void AppearanceSettingsPage::SetDarkColors() {
@@ -561,14 +618,10 @@ void AppearanceSettingsPage::SetDarkColors() {
 
 }
 
-void AppearanceSettingsPage::UseCustomColorSetOptionChanged(const bool checked) {
+void AppearanceSettingsPage::ColorSetOptionChanged(const bool checked) {
 
-  if (checked) {
-    ApplyCustomColors();
-  }
-  else {
-    QApplication::setPalette(system_palette_);
-  }
+  // The option which was checked before is changed too.
+  if (checked) ApplyColorSet();
 
 }
 
@@ -632,20 +685,20 @@ void AppearanceSettingsPage::BackgroundImageOpacityLevelChanged(const int percen
   ui_->label_background_image_opacity->setText(QStringLiteral("%1%").arg(percent));
 }
 
-void AppearanceSettingsPage::TabBarSystemColor(const bool checked) {
+void AppearanceSettingsPage::TabBarCustomColor(const bool checked) {
 
-  if (checked) {
+  if (!checked) {
     current_tabbar_bg_color_ = FancyTabWidget::DefaultTabbarBgColor();
     UpdateColorSelectorColor(ui_->select_tabbar_color, current_tabbar_bg_color_);
   }
-  ui_->layout_tabbar_color->setEnabled(!checked);
-  ui_->select_tabbar_color->setEnabled(!checked);
+  ui_->layout_tabbar_color->setEnabled(checked);
+  ui_->select_tabbar_color->setEnabled(checked);
 
 }
 
 void AppearanceSettingsPage::TabBarSelectBGColor() {
 
-  if (ui_->tabbar_system_color->isChecked()) return;
+  if (!ui_->tabbar_custom_color->isChecked()) return;
 
   QColor color_selected = QColorDialog::getColor(current_tabbar_bg_color_);
   if (!color_selected.isValid()) return;
@@ -656,20 +709,20 @@ void AppearanceSettingsPage::TabBarSelectBGColor() {
 
 }
 
-void AppearanceSettingsPage::PlaylistPlayingSongColorSystem(const bool checked) {
+void AppearanceSettingsPage::PlaylistPlayingSongColorCustom(const bool checked) {
 
-  if (checked) {
+  if (!checked) {
     current_playlist_playing_song_color_ = Utilities::StyleHighlightColor();
     UpdateColorSelectorColor(ui_->select_playlist_playing_song_color, current_playlist_playing_song_color_);
   }
-  ui_->layout_playlist_playing_song_color_custom->setEnabled(!checked);
-  ui_->select_playlist_playing_song_color->setEnabled(!checked);
+  ui_->layout_playlist_playing_song_color_custom->setEnabled(checked);
+  ui_->select_playlist_playing_song_color->setEnabled(checked);
 
 }
 
 void AppearanceSettingsPage::PlaylistPlayingSongSelectColor() {
 
-  if (ui_->playlist_playing_song_color_system->isChecked()) return;
+  if (!ui_->playlist_playing_song_color_custom->isChecked()) return;
 
   QColor color_selected = QColorDialog::getColor(current_playlist_playing_song_color_);
   if (!color_selected.isValid()) return;

@@ -21,4 +21,4 @@
 
 #include "taggersavelyricsrequest.h"
 
-TaggerSaveLyricsRequest::TaggerSaveLyricsRequest(const QString &_filename) : TaggerRequest(_filename), synced(false) {}
+TaggerSaveLyricsRequest::TaggerSaveLyricsRequest(const QString &_filename) : TaggerRequest(_filename), synced(false), translation(false) {}

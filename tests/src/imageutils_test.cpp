@@ -21,11 +21,15 @@
 
 #include <QByteArray>
 #include <QColor>
+#include <algorithm>
+#include <cstdlib>
 #include <QImage>
+#include <QPainter>
 #include <QSize>
 #include <QString>
 
 #include "utilities/imageutils.h"
+#include "utilities/colorutils.h"
 #include "utilities/mimeutils.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -154,6 +158,58 @@ TEST(ImageUtilsTest, MimeTypeFromContentTypeIsSupportedImageType) {
     EXPECT_TRUE(ImageUtils::IsSupportedImageType(Utilities::MimeTypeFromContentType(content_type))) << content_type.toStdString();
   }
   EXPECT_FALSE(ImageUtils::IsSupportedImageType(Utilities::MimeTypeFromContentType(u"text/html; charset=utf-8"_s)));
+
+}
+
+TEST(ImageUtilsTest, ProminentColorPrefersColorfulArea) {
+
+  QImage image(500, 400, QImage::Format_RGB32);
+  image.fill(QColor(30, 30, 30));
+  QPainter p(&image);
+  p.fillRect(0, 0, 100, 400, QColor(240, 240, 240));
+  p.fillRect(100, 0, 60, 400, QColor(200, 40, 30));
+  p.fillRect(160, 0, 20, 400, QColor(30, 60, 200));
+  p.end();
+
+  const QColor color = ImageUtils::ProminentColor(image);
+  ASSERT_TRUE(color.isValid());
+  EXPECT_NEAR(200, color.red(), 12);
+  EXPECT_NEAR(40, color.green(), 12);
+  EXPECT_NEAR(30, color.blue(), 12);
+
+}
+
+TEST(ImageUtilsTest, ProminentColorOfGrayAndEmptyImages) {
+
+  EXPECT_FALSE(ImageUtils::ProminentColor(QImage()).isValid());
+
+  QImage image(100, 100, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  EXPECT_FALSE(ImageUtils::ProminentColor(image).isValid());
+
+  image.fill(QColor(120, 120, 120));
+  EXPECT_EQ(QColor(120, 120, 120).rgb(), ImageUtils::ProminentColor(image).rgb());
+
+}
+
+TEST(ImageUtilsTest, ColorWithContrastKeepsHue) {
+
+  for (const QColor &background : {QColor(Qt::white), QColor(Qt::black), QColor(49, 54, 59), QColor(128, 128, 128)}) {
+    for (int hue = 0; hue < 360; hue += 30) {
+      for (const int value : {20, 128, 255}) {
+        const QColor color = QColor::fromHsv(hue, 200, value);
+        const QColor changed_color = Utilities::ColorWithContrast(color, background, 4.5F);
+        EXPECT_GE(Utilities::ColorContrast(changed_color, background), 4.4F);
+        if (changed_color.hslSaturation() > 50 && changed_color.lightness() > 30 && changed_color.lightness() < 225) {
+          EXPECT_LE(std::min(std::abs(changed_color.hslHue() - color.hslHue()), 360 - std::abs(changed_color.hslHue() - color.hslHue())), 4);
+        }
+      }
+    }
+  }
+  // A color which is already readable is not changed.
+  EXPECT_EQ(QColor(Qt::darkBlue), Utilities::ColorWithContrast(QColor(Qt::darkBlue), Qt::white, 4.5F));
+  // No color has this contrast to a medium gray, black has more than white.
+  EXPECT_EQ(QColor(Qt::black), Utilities::ColorWithContrast(QColor(Qt::black), QColor(128, 128, 128), 7.0F));
 
 }
 

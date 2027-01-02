@@ -60,6 +60,10 @@ class LyricsSettingsPage : public SettingsPage {
   void DisconnectAuthentication(LyricsProvider *provider) const;
   void UpdateCredentialsUi(LyricsProvider *provider);
   void SaveCredentialsUi(LyricsProvider *provider, const CredentialsDraft &credentials_draft);
+  // Lists the languages which the selected translation service supports, and selects the language if it is one of them.
+  void UpdateTranslationLanguages(const QString &language);
+  void LoadIgnoredLanguages(const QStringList &ignored_languages);
+  QStringList IgnoredLanguages() const;
   static bool ProviderCompareOrder(LyricsProvider *a, LyricsProvider *b);
 
  private Q_SLOTS:
@@ -73,6 +77,9 @@ class LyricsSettingsPage : public SettingsPage {
   void AuthenticationSuccess();
   void AuthenticationFailure(const QString &error);
   void CredentialsUiChanged();
+  void TranslationUiChanged();
+  void UpdateTranslationCacheSize();
+  void ClearTranslationCache();
 
  private:
   Ui_LyricsSettingsPage *ui_;

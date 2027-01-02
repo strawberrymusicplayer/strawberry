@@ -89,6 +89,22 @@ void MoodbarProxyStyle::ReloadSettings() {
 
 }
 
+void MoodbarProxyStyle::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+  if (moodbar_style_ != MoodbarSettings::Style::AlbumCover) return;
+
+  moodbar_colors_dirty_ = true;
+  // Without moodbar data, the moodbar fading out is kept, it can't be drawn again.
+  if (!data_.isEmpty()) {
+    fade_target_ = QPixmap();
+  }
+  slider_->update();
+
+}
+
 // An empty byte array means there's no moodbar, so just show a normal slider.
 void MoodbarProxyStyle::SetMoodbarData(const QByteArray &data) {
 
@@ -272,7 +288,7 @@ void MoodbarProxyStyle::Render(const ComplexControl control, const QStyleOptionS
 void MoodbarProxyStyle::EnsureMoodbarRendered(const QStyleOptionSlider *opt) {
 
   if (moodbar_colors_dirty_) {
-    moodbar_colors_ = MoodbarRenderer::Colors(data_, moodbar_style_, slider_->palette());
+    moodbar_colors_ = MoodbarRenderer::Colors(data_, moodbar_style_, MoodbarRenderer::PaletteForStyle(moodbar_style_, slider_->palette(), album_cover_color_));
     moodbar_colors_dirty_ = false;
     moodbar_pixmap_dirty_ = true;
   }

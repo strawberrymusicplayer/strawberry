@@ -17,6 +17,7 @@
  *
  */
 
+#include <algorithm>
 #include <cmath>
 
 #include <QString>
@@ -78,6 +79,39 @@ float ColorDifference(const QColor &color1, const QColor &color2) {
   const float blue = color1.blueF() - color2.blueF();
 
   return std::sqrt((red * red + green * green + blue * blue) / 3.0F);
+
+}
+
+float ColorContrast(const QColor &color1, const QColor &color2) {
+
+  const float luminance1 = RelativeLuminance(color1);
+  const float luminance2 = RelativeLuminance(color2);
+
+  return (std::max(luminance1, luminance2) + 0.05F) / (std::min(luminance1, luminance2) + 0.05F);
+
+}
+
+QColor ColorWithContrast(const QColor &color, const QColor &other_color, const float contrast) {
+
+  if (!color.isValid() || ColorContrast(color, other_color) >= contrast) return color;
+
+  float h = 0, s = 0, l = 0;
+  color.getHslF(&h, &s, &l);
+  // The hue is negative for grays.
+  h = std::max(h, 0.0F);
+
+  constexpr int kSteps = 100;
+  for (int i = 1; i <= kSteps; ++i) {
+    const float change = static_cast<float>(i) / kSteps;
+    for (const float lightness : {l + change, l - change}) {
+      if (lightness < 0.0F || lightness > 1.0F) continue;
+      const QColor changed_color = QColor::fromHslF(h, s, lightness);
+      if (ColorContrast(changed_color, other_color) >= contrast) return changed_color;
+    }
+  }
+
+  // The contrast can't be reached with any color, so use the color with the most contrast.
+  return ColorContrast(Qt::white, other_color) > ColorContrast(Qt::black, other_color) ? QColor(Qt::white) : QColor(Qt::black);
 
 }
 

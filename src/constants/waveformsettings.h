@@ -25,6 +25,7 @@ namespace WaveformSettings {
 constexpr char kSettingsGroup[] = "Waveform";
 
 constexpr char kColor[] = "color";
+constexpr char kAlbumCoverColor[] = "album_cover_color";
 constexpr char kSave[] = "save";
 
 constexpr bool kDefaultSave = false;

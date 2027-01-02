@@ -65,6 +65,7 @@ constexpr char kSettingsGroup[] = "OSDPretty";
 
 constexpr char kForegroundColor[] = "foreground_color";
 constexpr char kBackgroundColor[] = "background_color";
+constexpr char kBackgroundAlbumCoverColor[] = "background_album_cover_color";
 constexpr char kBackgroundOpacity[] = "background_opacity";
 constexpr char kPopupScreen[] = "popup_screen";
 constexpr char kPopupPos[] = "popup_pos";

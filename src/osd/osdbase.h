@@ -29,6 +29,7 @@
 #include <QString>
 #include <QUrl>
 #include <QImage>
+#include <QColor>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -44,6 +45,8 @@ class OSDBase : public QObject {
  public:
   explicit OSDBase(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent = nullptr);
   ~OSDBase() override;
+
+  QColor album_cover_color() const;
 
   int timeout_msec() const { return timeout_msec_; }
   void SetPrettyOSDToggleMode(bool toggle);
@@ -75,6 +78,10 @@ class OSDBase : public QObject {
   void ShowPreview(const OSDSettings::Type type, const QString &line1, const QString &line2, const Song &song);
 
   void AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image);
+  void SetAlbumCoverColor(const QColor &color);
+
+ Q_SIGNALS:
+  void AlbumCoverColorChanged(const QColor &color);
 
  private:
   enum class MessageType {
