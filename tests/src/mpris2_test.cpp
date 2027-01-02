@@ -43,6 +43,7 @@
 
 #include "includes/shared_ptr.h"
 #include "includes/scoped_ptr.h"
+#include "constants/behavioursettings.h"
 #include "constants/timeconstants.h"
 #include "core/database.h"
 #include "core/player.h"
@@ -319,6 +320,9 @@ class Mpris2PlayerTest : public ::testing::Test {
     if (database_) database_->Close();
 
   }
+
+  void SetPreviousBehaviour(const BehaviourSettings::PreviousBehaviour previous_behaviour) { player_->menu_previousmode_ = previous_behaviour; }
+  void SetSecondsSincePrevious(const int seconds) { player_->last_pressed_previous_ = QDateTime::currentDateTime().addSecs(-seconds); }
 
   QTemporaryDir temp_dir_;
   SharedPtr<TaggerClient> tagger_client_;
@@ -598,6 +602,51 @@ TEST_F(Mpris2PlayerTest, CanSeekIsSentWhenLengthIsFound) {
   ASSERT_TRUE(playlist->UpdateItemMetadata(0, playlist->item_at(0), song_with_length, true));
   EXPECT_TRUE(mpris2_->CanSeek());
   EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.value(u"CanSeek"_s).toBool(); }, 10000));
+
+}
+
+// Regression test: after restarting the first song with previous, going to the previous song was reported as not possible, and clients were not notified when the song could be restarted again two seconds later.
+TEST_F(Mpris2PlayerTest, CanGoPreviousAfterRestartingFirstSong) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  SetPreviousBehaviour(BehaviourSettings::PreviousBehaviour::Restart);
+  EXPECT_FALSE(mpris2_->CanGoPrevious());
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+
+  QSignalSpy spy(&*player_, &Player::Seeked);
+  SetSecondsSincePrevious(10);
+  mpris2_->Previous();
+  EXPECT_EQ(1, spy.count());
+  EXPECT_TRUE(mpris2_->CanGoPrevious());
+
+  // Pressed again too early to restart the song, there is no previous song, so it continues playing.
+  SetSecondsSincePrevious(0);
+  mpris2_->Previous();
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
+  EXPECT_EQ(0, playlist->current_row());
+
+  SetSecondsSincePrevious(10);
+  mpris2_->Previous();
+  EXPECT_EQ(2, spy.count());
+
+  // The first song is not restarted with the other setting.
+  SetPreviousBehaviour(BehaviourSettings::PreviousBehaviour::DontRestart);
+  EXPECT_FALSE(mpris2_->CanGoPrevious());
+
+  SetPreviousBehaviour(BehaviourSettings::PreviousBehaviour::Restart);
+  player_->Stop();
+  EXPECT_FALSE(mpris2_->CanGoPrevious());
 
 }
 

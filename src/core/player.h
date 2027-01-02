@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -72,6 +72,7 @@ class Player : public PlayerInterface {
   PlaylistItemPtr GetCurrentItem() const override { return current_item_; }
   PlaylistItemPtr GetItemAt(const int pos) const override;
 
+  bool PreviousCanRestartTrack() const;
   bool PreviousWouldRestartTrack() const;
   bool is_current_track_loading() const { return !current_track_loading_url_.isEmpty(); }
   qint64 PositionNanosec() const;

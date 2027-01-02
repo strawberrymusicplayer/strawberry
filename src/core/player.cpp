@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -875,10 +875,15 @@ void Player::StopAfterCurrent() {
 
 }
 
+// Without a current track there is nothing to restart.
+bool Player::PreviousCanRestartTrack() const {
+  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && playlist_manager_->active()->current_row() != -1;
+}
+
 bool Player::PreviousWouldRestartTrack() const {
 
-  // Check if it has been over two seconds since previous button was pressed, without a current track there is nothing to restart.
-  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && playlist_manager_->active()->current_row() != -1 && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
+  // Check if it has been over two seconds since previous button was pressed.
+  return PreviousCanRestartTrack() && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
 
 }
 

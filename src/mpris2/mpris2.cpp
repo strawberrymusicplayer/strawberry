@@ -628,9 +628,10 @@ bool Mpris2::CanGoNext() const {
 
 }
 
+// The current song can't be restarted right after previous was pressed, but clients are not notified when it can be again, so it's reported as possible then too.
 bool Mpris2::CanGoPrevious() const {
 
-  const bool can_go_previous = playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousWouldRestartTrack());
+  const bool can_go_previous = playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousCanRestartTrack());
   qLog(Debug) << "MPRIS2: Can go previous" << can_go_previous;
   return can_go_previous;
 
@@ -693,9 +694,10 @@ void Mpris2::Next() {
 
 }
 
+// Without a previous song, pressing previous again before the current song can be restarted would stop playback.
 void Mpris2::Previous() {
 
-  if (CanGoPrevious()) {
+  if (playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousWouldRestartTrack())) {
     player_->Previous();
   }
 
