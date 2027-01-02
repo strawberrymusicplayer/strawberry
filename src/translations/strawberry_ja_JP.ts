@@ -3380,6 +3380,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>ログイン</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 には認証が必要です。</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 には認証は不要です。</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>プロバイダーが選択されていません</translation>
     </message>

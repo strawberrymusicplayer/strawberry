@@ -301,7 +301,7 @@ void CollectionView::Organize() {
   organize_dialog_->SetCopy(false);
   const SongList songs = GetSelectedSongs();
   if (organize_dialog_->SetSongs(songs)) {
-    organize_dialog_->show();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -353,7 +353,7 @@ void CollectionView::CopyToDevice() {
   copy_to_device_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
   copy_to_device_dialog_->SetCopy(true);
   if (copy_to_device_dialog_->SetSongs(GetSelectedSongs())) {
-    copy_to_device_dialog_->show();
+    Utilities::ShowAndActivateWindow(&*copy_to_device_dialog_);
   }
   else {
     copy_to_device_dialog_->ShowNoSongsWarning();

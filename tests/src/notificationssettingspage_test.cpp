@@ -124,7 +124,30 @@ TEST_F(NotificationsSettingsPageTest, BackgroundOpacityIsKeptWhenLoadedAndSaved)
 
 }
 
+// Regression test: the slider had the default maximum of 99, so the background could not be fully opaque, and a saved opacity of 1.0 was saved as 0.99.
+TEST_F(NotificationsSettingsPageTest, BackgroundCanBeFullyOpaque) {
+
+  SaveBackgroundOpacity(1.0);
+
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  QSlider *slider_opacity = page.findChild<QSlider*>(u"notifications_opacity"_s);
+  ASSERT_NE(nullptr, slider_opacity);
+  EXPECT_EQ(100, slider_opacity->maximum());
+  EXPECT_EQ(100, slider_opacity->value());
+  page.Save();
+  EXPECT_DOUBLE_EQ(1.0, SavedBackgroundOpacity().toDouble());
+
+  // Selected with the slider.
+  slider_opacity->setValue(50);
+  slider_opacity->setValue(slider_opacity->maximum());
+  page.Save();
+  EXPECT_DOUBLE_EQ(1.0, SavedBackgroundOpacity().toDouble());
+
+}
+
 // Regression test: the duration was disabled when the settings were loaded with "Disable duration" on, also with native and tray notifications, which use the duration.
+// On macOS all the options beside the type are disabled without pretty OSD, so only the duration itself is checked, not the widget it's in.
 TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
 
   const QList<OSDSettings::Type> types = QList<OSDSettings::Type>() << OSDSettings::Type::Native << OSDSettings::Type::TrayPopup;
@@ -144,12 +167,12 @@ TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
     ASSERT_TRUE(radiobutton->isChecked());
     EXPECT_TRUE(checkbox_disable_duration->isChecked());
     EXPECT_FALSE(checkbox_disable_duration->isEnabled());
-    EXPECT_TRUE(spinbox_duration->isEnabled()) << static_cast<int>(type);
+    EXPECT_TRUE(spinbox_duration->isEnabledTo(spinbox_duration->parentWidget())) << static_cast<int>(type);
 
     radiobutton_pretty->setChecked(true);
     EXPECT_FALSE(spinbox_duration->isEnabled());
     radiobutton->setChecked(true);
-    EXPECT_TRUE(spinbox_duration->isEnabled());
+    EXPECT_TRUE(spinbox_duration->isEnabledTo(spinbox_duration->parentWidget()));
   }
 
 }

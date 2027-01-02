@@ -3380,6 +3380,14 @@ W przypadku braku takich plików użyty zostanie największy obraz z danego kata
       <translation>Zaloguj się</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 wymaga uwierzytelniania.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 nie wymaga uwierzytelniania.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Nie wybrano żadnego dostawcy.</translation>
     </message>

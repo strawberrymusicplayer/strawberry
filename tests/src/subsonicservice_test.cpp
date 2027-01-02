@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -37,6 +37,8 @@
 #include <QTcpSocket>
 #include <QUrlQuery>
 #include <QTcpServer>
+#include <QTest>
+#include <QTextDocument>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -50,6 +52,7 @@
 #include "credentialsmanager/credentialsreply.h"
 #include "constants/subsonicsettings.h"
 #include "subsonic/subsonicservice.h"
+#include "redirectingserver.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -669,6 +672,41 @@ TEST_F(SubsonicServiceTest, SongWithoutTitleIsAnError) {
   server.set_omitted_song_fields(QStringList() << u"title"_s);
 
   EXPECT_EQ(-1, RefreshFromServer(&*service_, credentials_manager_, server));
+
+}
+
+// Regression test: the error message of the server was shown as HTML when the connection test failed, so parts of it could be missing or shown as links.
+TEST_F(SubsonicServiceTest, ConnectionTestErrorFromServerIsEscaped) {
+
+  const QString message = u"Wrong username <bob> & password, use <a href=\"https://example.com/\">this</a>"_s;
+  const QJsonObject error{{u"code"_s, 40}, {u"message"_s, message}};
+  const auto response = [](const QByteArray &status, const QJsonObject &object) {
+    const QByteArray data = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    return QByteArray("HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(data.size()) + "\r\nConnection: close\r\n\r\n" + data);
+  };
+  const QList<QByteArray> responses = QList<QByteArray>() << response("200 OK", QJsonObject{{u"subsonic-response"_s, QJsonObject{{u"status"_s, u"failed"_s}, {u"error"_s, error}}}})
+                                                          << response("200 OK", QJsonObject{{u"subsonic-response"_s, QJsonObject{{u"status"_s, u"failed"_s}, {u"message"_s, message}}}})
+                                                          << response("400 Bad Request", QJsonObject{{u"error"_s, error}});
+
+  for (const QByteArray &raw_response : responses) {
+    SCOPED_TRACE(raw_response.toStdString());
+    RedirectingServer server;
+    ASSERT_TRUE(server.Listen());
+    server.set_raw_response(raw_response);
+
+    QSignalSpy spy_test_failure(&*service_, &SubsonicService::TestFailure);
+    QSignalSpy spy_test_complete(&*service_, &SubsonicService::TestComplete);
+    service_->SendPingWithCredentials(server.Url(QString()), u"user"_s, u"password"_s, SubsonicSettings::AuthMethod::MD5, false, true);
+    ASSERT_TRUE(QTest::qWaitFor([&spy_test_failure, &spy_test_complete]() { return !spy_test_failure.isEmpty() && !spy_test_complete.isEmpty(); }, 5000));
+    EXPECT_EQ(1, spy_test_failure.count());
+    EXPECT_EQ(1, spy_test_complete.count());
+    EXPECT_FALSE(spy_test_complete.at(0).at(0).toBool());
+    EXPECT_EQ(spy_test_failure.at(0).at(0).toString(), spy_test_complete.at(0).at(1).toString());
+
+    QTextDocument document;
+    document.setHtml(spy_test_failure.at(0).at(0).toString());
+    EXPECT_TRUE(document.toPlainText().startsWith(message)) << document.toPlainText().toStdString();
+  }
 
 }
 

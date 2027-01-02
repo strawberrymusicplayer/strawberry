@@ -3380,6 +3380,14 @@ Als er geen match is wordt de grootste afbeelding uit de map gebruikt.</translat
       <translation>Inloggen</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 heeft authenticatie nodig</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 heeft geen authenticatie nodig</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation type="unfinished">No provider selected.</translation>
     </message>

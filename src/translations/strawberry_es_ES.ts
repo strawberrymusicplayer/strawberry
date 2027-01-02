@@ -1910,7 +1910,7 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
     <message>
       <source>%1 needs authentication.</source>
-      <translation>ubiertalaylists%1 necesita autenticación.</translation>
+      <translation>%1 necesita autenticación.</translation>
     </message>
     <message>
       <source>%1 does not need authentication.</source>
@@ -3377,6 +3377,14 @@ If there are no matches then it will use the largest image in the directory.</so
     <message>
       <source>Login</source>
       <translation>Acceder</translation>
+    </message>
+    <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 necesita autenticación.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 no necesita autenticación.</translation>
     </message>
     <message>
       <source>No provider selected.</source>

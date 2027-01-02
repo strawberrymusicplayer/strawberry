@@ -30,7 +30,9 @@
 #include <QMetaObject>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -38,6 +40,7 @@
 #include <QWidget>
 
 #include "test_utils.h"
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
@@ -182,6 +185,19 @@ TEST_F(QobuzSettingsPageTest, MessageBoxWhenFetchingIsFinishedWhileDialogIsOpen)
   EXPECT_EQ(2, FinishFetchingApiCredentials());
 
   page_->setParent(nullptr);
+
+}
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(QobuzSettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  page_->show();
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT service_->LoginFailure(error);
+  EXPECT_TRUE(QMetaObject::invokeMethod(&*page_, "ApiCredentialsFetchError", Qt::DirectConnection, Q_ARG(QString, error)));
+  EXPECT_EQ(QStringList() << error << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText << Qt::PlainText, messagebox_reader.text_formats());
 
 }
 

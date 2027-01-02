@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #define RADIOSERVICES_H
 
 #include <QObject>
+#include <QList>
 #include <QMap>
 
 #include "includes/shared_ptr.h"
@@ -64,6 +65,7 @@ class RadioServices : public QObject {
 
  private Q_SLOTS:
   void ServiceDeleted();
+  void ServiceChannelsOutdated();
   void GotChannelsFromBackend(const RadioChannelList &channels);
   void GotChannelsFromService(const RadioChannelList &channels);
 
@@ -78,6 +80,7 @@ class RadioServices : public QObject {
   QSortFilterProxyModel *sort_model_;
   QMap<Song::Source, RadioService*> services_;
   bool channels_refresh_;
+  QList<Song::Source> outdated_sources_;
 };
 
 #endif  // RADIOSERVICES_H

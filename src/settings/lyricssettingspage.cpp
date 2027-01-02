@@ -38,7 +38,6 @@
 #include <QPushButton>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QMessageBox>
 
 #include "settings.h"
 #include "settingsdialog.h"
@@ -316,11 +315,11 @@ void LyricsSettingsPage::CurrentItemChanged(QListWidgetItem *item_current, QList
         ui_->button_authenticate->setEnabled(true);
         ui_->button_authenticate->show();
         ui_->login_state->show();
-        ui_->label_auth_info->setText(QStringLiteral("%1 needs authentication.").arg(provider->name()));
+        ui_->label_auth_info->setText(tr("%1 needs authentication.").arg(provider->name()));
       }
       else {
         DisableAuthentication();
-        ui_->label_auth_info->setText(QStringLiteral("%1 does not need authentication.").arg(provider->name()));
+        ui_->label_auth_info->setText(tr("%1 does not need authentication.").arg(provider->name()));
       }
       UpdateCredentialsUi(provider);
       provider_selected_ = true;
@@ -544,7 +543,7 @@ void LyricsSettingsPage::AuthenticationFailure(const QString &error) {
 
   if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
-  if (isVisible()) QMessageBox::warning(this, tr("Authentication failed"), error);
+  if (isVisible()) ShowError(tr("Authentication failed"), error);
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
   ui_->button_authenticate->setEnabled(true);

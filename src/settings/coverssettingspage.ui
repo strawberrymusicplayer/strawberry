@@ -215,6 +215,9 @@
        <layout class="QVBoxLayout" name="layout_move_up_down">
         <item>
          <widget class="QPushButton" name="types_up">
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
           <property name="text">
            <string>Move up</string>
           </property>
@@ -222,6 +225,9 @@
         </item>
         <item>
          <widget class="QPushButton" name="types_down">
+          <property name="enabled">
+           <bool>false</bool>
+          </property>
           <property name="text">
            <string>Move down</string>
           </property>

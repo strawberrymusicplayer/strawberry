@@ -47,6 +47,7 @@
 #include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "utilities/urlutils.h"
+#include "utilities/strutils.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "utilities/randutils.h"
 #include "collection/collectionbackend.h"
@@ -484,8 +485,7 @@ void SubsonicService::HandlePingReply(QNetworkReply *reply, const QUrl &url, con
     }
     // int status = obj_error["code"].toInt();
     QString message = obj_error["message"_L1].toString();
-    Q_EMIT TestComplete(false, message);
-    Q_EMIT TestFailure(message);
+    PingError(message);
     return;
   }
 
@@ -498,8 +498,7 @@ void SubsonicService::HandlePingReply(QNetworkReply *reply, const QUrl &url, con
   QString message = obj_response["message"_L1].toString();
 
   if (status == "failed"_L1) {
-    Q_EMIT TestComplete(false, message);
-    Q_EMIT TestFailure(message);
+    PingError(message);
     return;
   }
   if (status == "ok"_L1) {
@@ -617,13 +616,12 @@ void SubsonicService::PingError(const QString &error, const QVariant &debug) {
 
   if (!error.isEmpty()) errors_ << error;
 
-  QString error_html;
   for (const QString &e : std::as_const(errors_)) {
     qLog(Error) << "Subsonic:" << e;
-    error_html += e + "<br />"_L1;
   }
   if (debug.isValid()) qLog(Debug) << debug;
 
+  const QString error_html = Utilities::StringListToHTML(errors_);
   Q_EMIT TestFailure(error_html);
   Q_EMIT TestComplete(false, error_html);
 

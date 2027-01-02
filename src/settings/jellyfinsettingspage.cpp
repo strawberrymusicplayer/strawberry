@@ -389,6 +389,7 @@ void JellyfinSettingsPage::TestFailure(const QString &failure_reason) {
   ui_->button_test->setEnabled(service_running());
 
   if (!isVisible()) return;
-  QMessageBox::warning(this, tr("Test failed!"), failure_reason);
+
+  ShowError(tr("Test failed!"), failure_reason);
 
 }

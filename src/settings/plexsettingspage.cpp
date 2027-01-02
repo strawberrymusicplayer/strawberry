@@ -287,7 +287,7 @@ void PlexSettingsPage::LoginFailure(const QString &failure_reason) {
   login_pending_ = false;
   ui_->button_login->setEnabled(service_running());
   if (!isVisible()) return;
-  QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
+  ShowError(tr("Authentication failed"), failure_reason);
 
 }
 

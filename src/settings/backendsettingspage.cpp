@@ -94,7 +94,9 @@ BackendSettingsPage::BackendSettingsPage(SettingsDialog *dialog, const SharedPtr
       fading_disabled_(false),
       disabled_fadeout_stop_(false),
       disabled_fadeout_cross_(false),
-      disabled_fadeout_auto_(false) {
+      disabled_fadeout_auto_(false),
+      exclusive_mode_disabled_(false),
+      disabled_exclusive_mode_(false) {
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"soundcard"_s, true, 0, 32));
@@ -139,6 +141,7 @@ void BackendSettingsPage::Load() {
 
   configloaded_ = false;
   fading_disabled_ = false;
+  exclusive_mode_disabled_ = false;
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -196,6 +199,7 @@ void BackendSettingsPage::Load() {
   ui_->spinbox_high_watermark->setValue(s.value(kBufferHighWatermark, kDefaultBufferHighWatermark).toDouble());
   ui_->spinbox_device_warmup->setValue(s.value(kDeviceWarmupDuration, kDefaultDeviceWarmupDuration).toInt());
 
+  ui_->radiobutton_no_audio_normalization->setChecked(true);
   ui_->radiobutton_replaygain->setChecked(s.value(kRgEnabled, kDefaultRgEnabled).toBool());
   ui_->combobox_replaygainmode->setCurrentIndex(s.value(kRgMode, kDefaultRgMode).toInt());
   ui_->stickyslider_replaygainpreamp->setValue(static_cast<int>(s.value(kRgPreamp, kDefaultRgPreamp).toDouble() * 10 + 600));
@@ -276,9 +280,7 @@ void BackendSettingsPage::Load_Output(QString output, QVariant device) {
     }
   }
 
-#ifdef Q_OS_WIN32
-  ui_->widget_exclusive_mode->setEnabled(player_->engine()->ExclusiveModeSupport(output));
-#endif
+  UpdateExclusiveMode(output);
 
   if (ui_->combobox_output->count() >= 1) Load_Device(output, device);
 
@@ -459,15 +461,31 @@ void BackendSettingsPage::OutputChanged(const int index) {
 
   EngineBase::OutputDetails output = ui_->combobox_output->itemData(index).value<EngineBase::OutputDetails>();
 
-#ifdef Q_OS_WIN32
-  const bool exclusive_mode_supported = player_->engine()->ExclusiveModeSupport(output.name);
-  ui_->widget_exclusive_mode->setEnabled(exclusive_mode_supported);
-  if (!exclusive_mode_supported && ui_->checkbox_exclusive_mode->isChecked()) {
-    ui_->checkbox_exclusive_mode->setChecked(false);
-  }
-#endif
+  UpdateExclusiveMode(output.name);
 
   Load_Device(output.name, QVariant());
+
+}
+
+// Exclusive mode is turned off for outputs which don't support it, and restored when an output which supports it is selected again.
+void BackendSettingsPage::UpdateExclusiveMode(const QString &output) {
+
+  const bool exclusive_mode_supported = player_->engine()->ExclusiveModeSupport(output);
+  ui_->widget_exclusive_mode->setEnabled(exclusive_mode_supported);
+
+  if (exclusive_mode_supported) {
+    if (exclusive_mode_disabled_) {
+      exclusive_mode_disabled_ = false;
+      ui_->checkbox_exclusive_mode->setChecked(disabled_exclusive_mode_);
+    }
+  }
+  else {
+    if (!exclusive_mode_disabled_) {
+      exclusive_mode_disabled_ = true;
+      disabled_exclusive_mode_ = ui_->checkbox_exclusive_mode->isChecked();
+    }
+    ui_->checkbox_exclusive_mode->setChecked(false);
+  }
 
 }
 

@@ -3380,6 +3380,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>登录</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 需要授权。</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 不需要授权。</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>未选择提供方。</translation>
     </message>

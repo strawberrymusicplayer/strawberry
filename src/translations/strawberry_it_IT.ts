@@ -3381,6 +3381,14 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
       <translation>Accedi</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>&apos;%1&apos; richiede l&apos;autenticazione.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>&apos;%1&apos; non necessita di autenticazione.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Nessun forrnitore selezionato.</translation>
     </message>

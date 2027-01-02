@@ -31,3 +31,13 @@ Settings::Settings(QObject *parent)
 #else
     : QSettings(parent) {}
 #endif
+
+Settings::Settings(const QSettings::Scope scope, QObject *parent)
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    : QSettings(scope, QCoreApplication::organizationName().toLower(), QCoreApplication::applicationName().toLower(), parent) {}
+#else
+    : QSettings(scope, parent) {}
+#endif
+
+Settings::Settings(const QString &filename, const Format format, QObject *parent)
+    : QSettings(filename, format, parent) {}

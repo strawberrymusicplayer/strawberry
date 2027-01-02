@@ -3380,6 +3380,14 @@ Pokud nenajde žádné, které by se shodovaly, potom použije největší obrá
       <translation>Přihlášení</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 vyžaduje ověření.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 nevyžaduje ověření.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Žádný poskytovatel nebyl zvolen.</translation>
     </message>

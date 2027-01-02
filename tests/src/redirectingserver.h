@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -44,6 +44,7 @@ class RedirectingServer {
   bool Listen() { return server_.listen(QHostAddress::LocalHost); }
   QUrl Url(const QString &path) const { return QUrl(u"http://127.0.0.1:%1%2"_s.arg(server_.serverPort()).arg(path)); }
   void set_reply(const QByteArray &reply) { reply_ = reply; }
+  void set_raw_response(const QByteArray &raw_response) { raw_response_ = raw_response; }
   void set_redirect_url(const QUrl &redirect_url) { redirect_url_ = redirect_url; }
   const QByteArrayList &requests() const { return requests_; }
 
@@ -56,7 +57,10 @@ class RedirectingServer {
     }
     socket->setProperty("data", QByteArray());
     requests_ << data;
-    if (!data.contains(" /target ")) {
+    if (!raw_response_.isEmpty()) {
+      socket->write(raw_response_);
+    }
+    else if (!data.contains(" /target ")) {
       socket->write("HTTP/1.1 302 Found\r\nLocation: " + redirect_url_.toEncoded() + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
     else {
@@ -68,6 +72,7 @@ class RedirectingServer {
   QTcpServer server_;
   QUrl redirect_url_;
   QByteArray reply_ = "ok";
+  QByteArray raw_response_;
   QByteArrayList requests_;
 };
 

@@ -3380,6 +3380,14 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
       <translation>Entra</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 necessita autenticació.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 no necessita autenticació.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation type="unfinished">No provider selected.</translation>
     </message>

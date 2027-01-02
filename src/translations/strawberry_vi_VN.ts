@@ -3380,6 +3380,14 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
       <translation>Đăng nhập</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 cần xác thực.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 không cần xác thực.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Chưa chọn nhà cung cấp.</translation>
     </message>

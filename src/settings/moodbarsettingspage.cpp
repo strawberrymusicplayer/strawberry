@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -83,11 +83,17 @@ void MoodbarSettingsPage::Load() {
 
 }
 
+// The style can also be changed in the menu of the track slider while the settings dialog is open, so it's only saved when it was changed on the page, see SaveSharedCheckBox().
 void MoodbarSettingsPage::Save() {
 
   Settings s;
   s.beginGroup(kSettingsGroup);
-  s.setValue(kStyle, ui_->moodbar_style->currentIndex());
+  if (IsWidgetChanged(ui_->moodbar_style) || !s.contains(kStyle)) {
+    s.setValue(kStyle, ui_->moodbar_style->currentIndex());
+  }
+  else {
+    ui_->moodbar_style->setCurrentIndex(s.value(kStyle).toInt());
+  }
   s.setValue(kSave, ui_->moodbar_save->isChecked());
   s.endGroup();
 

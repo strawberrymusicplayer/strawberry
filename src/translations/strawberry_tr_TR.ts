@@ -3379,6 +3379,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Giriş yap</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 kimlik doğrulaması gerektiriyor.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 kimlik doğrulaması gerektirmiyor.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Sağlayıcı seçilmedi.</translation>
     </message>

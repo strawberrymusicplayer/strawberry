@@ -3380,6 +3380,14 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
       <translation>Masuk</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation type="unfinished">%1 needs authentication.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation type="unfinished">%1 does not need authentication.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation type="unfinished">No provider selected.</translation>
     </message>
