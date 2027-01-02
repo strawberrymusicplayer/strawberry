@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -61,5 +61,12 @@ void CollectionSettingsDirectoryModel::RemoveDirectory(const QModelIndex &idx) {
   if (paths_.contains(path)) {
     paths_.removeAll(path);
   }
+
+}
+
+void CollectionSettingsDirectoryModel::RemoveAllDirectories() {
+
+  removeRows(0, rowCount());
+  paths_.clear();
 
 }
