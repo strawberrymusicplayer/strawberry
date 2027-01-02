@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +25,8 @@
 #include <QGuiApplication>
 #include <QString>
 #include <QUrl>
+#include <QAction>
+#include <QMenu>
 #include <QSystemTrayIcon>
 #include <QSignalSpy>
 #include <QScreen>
@@ -117,6 +119,49 @@ TEST(SystemTrayIconTest, IconIsOnlySetWhenShownProgressChanges) {
 
   systemtrayicon.SetProgress(60);
   EXPECT_NE(icon_key, systemtrayicon.icon().cacheKey());
+
+}
+
+// Regression test: stop was enabled in the menu of the tray icon until something was played, also when it was disabled in the main window.
+TEST(SystemTrayIconTest, MenuActionsAreEnabledLikeActionsOfMainWindow) {
+
+  QAction action_previous(u"Previous track"_s);
+  QAction action_play(u"Play"_s);
+  QAction action_stop(u"Stop"_s);
+  QAction action_stop_after(u"Stop after this track"_s);
+  QAction action_next(u"Next track"_s);
+  QAction action_mute(u"Mute"_s);
+  QAction action_love(u"Love"_s);
+  QAction action_quit(u"Quit"_s);
+  action_stop.setEnabled(false);
+  action_love.setEnabled(false);
+
+  SystemTrayIcon systemtrayicon;
+  systemtrayicon.SetupMenu(&action_previous, &action_play, &action_stop, &action_stop_after, &action_next, &action_mute, &action_love, &action_quit);
+
+  const auto menu_action_enabled = [&systemtrayicon](const QString &text) {
+    const QList<QAction*> actions = systemtrayicon.contextMenu()->actions();
+    for (const QAction *action : actions) {
+      if (action->text() == text) return action->isEnabled();
+    }
+    ADD_FAILURE() << "No action " << text.toStdString();
+    return false;
+  };
+
+  EXPECT_TRUE(menu_action_enabled(u"Previous track"_s));
+  EXPECT_TRUE(menu_action_enabled(u"Play"_s));
+  EXPECT_FALSE(menu_action_enabled(u"Stop"_s));
+  EXPECT_TRUE(menu_action_enabled(u"Stop after this track"_s));
+  EXPECT_TRUE(menu_action_enabled(u"Next track"_s));
+  EXPECT_TRUE(menu_action_enabled(u"Mute"_s));
+  EXPECT_FALSE(menu_action_enabled(u"Love"_s));
+  EXPECT_TRUE(menu_action_enabled(u"Quit"_s));
+
+  systemtrayicon.SetPlaying(true);
+  EXPECT_TRUE(menu_action_enabled(u"Stop"_s));
+
+  systemtrayicon.SetStopped();
+  EXPECT_FALSE(menu_action_enabled(u"Stop"_s));
 
 }
 

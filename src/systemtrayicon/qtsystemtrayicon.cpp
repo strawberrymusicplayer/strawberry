@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -166,8 +166,11 @@ void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, 
   // This allows us to use old actions without displaying shortcuts that can not be used when Strawberry's window is hidden
   menu_->addAction(previous->icon(), previous->text(), previous, &QAction::trigger);
   action_play_pause_ = menu_->addAction(play->icon(), play->text(), play, &QAction::trigger);
+  action_play_pause_->setEnabled(play->isEnabled());
   action_stop_ = menu_->addAction(stop->icon(), stop->text(), stop, &QAction::trigger);
+  action_stop_->setEnabled(stop->isEnabled());
   action_stop_after_this_track_ = menu_->addAction(stop_after->icon(), stop_after->text(), stop_after, &QAction::trigger);
+  action_stop_after_this_track_->setEnabled(stop_after->isEnabled());
   menu_->addAction(next->icon(), next->text(), next, &QAction::trigger);
 
   menu_->addSeparator();
