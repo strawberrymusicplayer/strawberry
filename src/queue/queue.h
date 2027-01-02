@@ -33,6 +33,7 @@
 #include <QString>
 #include <QStringList>
 
+class QTimer;
 class QMimeData;
 class Playlist;
 
@@ -101,6 +102,7 @@ class Queue : public QAbstractProxyModel {
   mutable QHash<QPersistentModelIndex, int> proxy_rows_;
   mutable bool proxy_rows_valid_;
   const Playlist *playlist_;
+  QTimer *timer_update_total_length_;
   quint64 total_length_ns_;
 };
 
