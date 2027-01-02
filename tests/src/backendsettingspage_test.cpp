@@ -379,6 +379,39 @@ TEST_F(BackendSettingsPageTest, FadingOptionsAreRestoredAfterOutputWithoutFading
 
 }
 
+// Regression test: the duration for fading on pause could be changed while fading on pause was off.
+TEST_F(BackendSettingsPageTest, PauseFadingDurationIsOnlyEnabledWithPauseFading) {
+
+  for (const bool enabled : {true, false}) {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.setValue(BackendSettings::kFadeoutPauseEnabled, enabled);
+    s.endGroup();
+
+    CreatePage();
+    if (::testing::Test::HasFatalFailure()) return;
+    page_->Load();
+
+    QCheckBox *checkbox = page_->findChild<QCheckBox*>(u"checkbox_fadeout_pauseresume"_s);
+    const QWidget *label = page_->findChild<QWidget*>(u"label_fading_duration_1"_s);
+    const QWidget *spinbox = page_->findChild<QWidget*>(u"spinbox_fadeduration_pauseresume"_s);
+    ASSERT_NE(nullptr, checkbox);
+    ASSERT_NE(nullptr, label);
+    ASSERT_NE(nullptr, spinbox);
+
+    EXPECT_EQ(enabled, checkbox->isChecked());
+    EXPECT_EQ(enabled, label->isEnabled());
+    EXPECT_EQ(enabled, spinbox->isEnabled());
+
+    checkbox->setChecked(!enabled);
+    EXPECT_EQ(!enabled, label->isEnabled());
+    EXPECT_EQ(!enabled, spinbox->isEnabled());
+  }
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
+
+}
+
 // Regression test: exclusive mode was turned off when an output which doesn't support it was selected, and stayed off when the previous output was selected again.
 // The option is only shown on Windows.
 TEST_F(BackendSettingsPageTest, ExclusiveModeIsRestoredAfterOutputWithoutExclusiveMode) {
