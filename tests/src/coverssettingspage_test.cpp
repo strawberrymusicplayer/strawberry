@@ -28,6 +28,7 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QTest>
 
@@ -143,6 +144,16 @@ class CoversSettingsPageTest : public ::testing::Test {
     QTest::keyClicks(lineedit, text);
   }
 
+  static QListWidget *CoverTypes(const CoversSettingsPage &page) { return page.findChild<QListWidget*>(u"types"_s); }
+
+  static void ClickCoverType(const CoversSettingsPage &page, const int row, const Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QListWidget *types = CoverTypes(page);
+    QTest::mouseClick(types->viewport(), Qt::LeftButton, modifiers, types->visualItemRect(types->item(row)).center());
+  }
+
+  static bool MoveUpEnabled(const CoversSettingsPage &page) { return page.findChild<QPushButton*>(u"types_up"_s)->isEnabled(); }
+  static bool MoveDownEnabled(const CoversSettingsPage &page) { return page.findChild<QPushButton*>(u"types_down"_s)->isEnabled(); }
+
   // The pattern can only be changed when covers are saved in the album directory.
   static void TypePattern(const CoversSettingsPage &page, const QString &pattern) {
     page.findChild<QRadioButton*>(u"radiobutton_save_albumcover_albumdir"_s)->click();
@@ -247,6 +258,57 @@ TEST_F(CoversSettingsPageTest, SavedPatternIsShownAfterCancel) {
   page.Reject();
   page.Load();
   EXPECT_EQ(u"saved"_s, page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s)->text());
+
+}
+
+// Regression test: when a cover type was deselected and selected again, the buttons to move it stayed disabled.
+TEST_F(CoversSettingsPageTest, CoverTypeCanBeMovedWhenSelectedAgain) {
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  page.Load();
+  page.resize(800, 1200);
+  page.show();
+  ASSERT_LT(2, CoverTypes(page)->count());
+
+  ClickCoverType(page, 1);
+  EXPECT_TRUE(MoveUpEnabled(page));
+  EXPECT_TRUE(MoveDownEnabled(page));
+
+  ClickCoverType(page, 1, Qt::ControlModifier);
+  ASSERT_TRUE(CoverTypes(page)->selectedItems().isEmpty());
+  EXPECT_FALSE(MoveUpEnabled(page));
+  EXPECT_FALSE(MoveDownEnabled(page));
+
+  ClickCoverType(page, 1);
+  ASSERT_EQ(1, CoverTypes(page)->selectedItems().count());
+  EXPECT_TRUE(MoveUpEnabled(page));
+  EXPECT_TRUE(MoveDownEnabled(page));
+
+  const QString type = CoverTypes(page)->item(1)->text();
+  page.findChild<QPushButton*>(u"types_up"_s)->click();
+  EXPECT_EQ(type, CoverTypes(page)->item(0)->text());
+  EXPECT_FALSE(MoveUpEnabled(page));
+  EXPECT_TRUE(MoveDownEnabled(page));
+
+}
+
+// Regression test: the buttons to move a cover type were enabled when the settings were opened the first time, when no cover type was selected.
+TEST_F(CoversSettingsPageTest, CoverTypeCanNotBeMovedWhenNoneIsSelected) {
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  page.Load();
+  EXPECT_FALSE(MoveUpEnabled(page));
+  EXPECT_FALSE(MoveDownEnabled(page));
+
+  CoverTypes(page)->setCurrentRow(1);
+  ASSERT_TRUE(MoveUpEnabled(page));
+  ASSERT_TRUE(MoveDownEnabled(page));
+
+  page.Reject();
+  page.Load();
+  ASSERT_TRUE(CoverTypes(page)->selectedItems().isEmpty());
+  EXPECT_FALSE(MoveUpEnabled(page));
+  EXPECT_FALSE(MoveDownEnabled(page));
 
 }
 

@@ -601,6 +601,7 @@ void CoversSettingsPage::TypesItemSelectionChanged() {
   if (ui_->types->selectedItems().count() == 0) {
     ui_->types_up->setEnabled(false);
     ui_->types_down->setEnabled(false);
+    types_selected_ = false;
   }
   else {
     if (ui_->types->currentItem() && !types_selected_) {
