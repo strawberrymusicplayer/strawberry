@@ -492,6 +492,7 @@ class Song {
   bool IsOnSameDisc(const Song &other) const;
   void SetDiscAndCompilation(const Song &other);
   static bool HasSimilarMetadata(const Song &song);
+  bool IsOnSameGrouping(const Song &other) const;
   bool IsSimilar(const Song &other) const;
 
   static Source SourceFromURL(const QUrl &url);

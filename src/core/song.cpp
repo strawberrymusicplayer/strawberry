@@ -1205,6 +1205,16 @@ bool Song::HasSimilarMetadata(const Song &song) {
 
 }
 
+bool Song::IsOnSameGrouping(const Song &other) const {
+
+  return (   !grouping().isEmpty()
+          && !other.grouping().isEmpty()
+          && AlbumKey() == other.AlbumKey()
+          && grouping() == other.grouping()
+          && filetype() == other.filetype()   );
+
+}
+
 bool Song::IsSimilar(const Song &other) const {
 
   const bool has_similar_metadata = HasSimilarMetadata(*this);

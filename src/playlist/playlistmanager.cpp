@@ -89,6 +89,7 @@ PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
       playlist_container_(nullptr),
       current_(-1),
       active_(-1),
+      grouped_before_queue_(GROUPED_BEFORE_QUEUE_DEFAULT),
       auto_sort_(false),
       save_sequence_(0),
       pending_file_saves_(0),
@@ -107,6 +108,17 @@ PlaylistManager::~PlaylistManager() {
 
   const QList<Data> datas = playlists_.values();
   for (const Data &data : datas) delete data.p;
+
+}
+
+void PlaylistManager::update_grouped_before_queue(const int grouped_before_queue) {
+
+  grouped_before_queue_ = grouped_before_queue;
+
+  QList<Data> datas = playlists_.values();
+  for (Data &data : datas) {
+    data.p->update_grouped_before_queue(grouped_before_queue);
+  }
 
 }
 
@@ -313,7 +325,7 @@ void PlaylistManager::ReloadSettings() {
 
 Playlist *PlaylistManager::AddPlaylist(const int id, const QString &name, const QString &special_type, const QString &ui_path, const bool favorite) {
 
-  Playlist *ret = new Playlist(task_manager_, url_handlers_, playlist_backend_, collection_backend_, tagger_client_, id, special_type, favorite);
+  Playlist *ret = new Playlist(task_manager_, url_handlers_, playlist_backend_, collection_backend_, tagger_client_, id, special_type, favorite, grouped_before_queue_);
   ret->set_sequence(sequence_);
   ret->set_ui_path(ui_path);
 
