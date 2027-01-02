@@ -519,7 +519,6 @@ set(SOURCES
   src/core/deletefiles.cpp
   src/core/filewriteguard.cpp
   src/core/filesystemmusicstorage.cpp
-  src/core/filesystemwatcherinterface.cpp
   src/core/musicstorage.cpp
   src/core/signalchecker.cpp
   src/core/song.cpp
@@ -541,6 +540,8 @@ set(SOURCES
   src/core/platforminterface.cpp
   src/core/standardpaths.cpp
   src/core/appearance.cpp
+
+  src/filesystemwatcher/filesystemwatcherinterface.cpp
 
   src/network/networkaccessmanager.cpp
   src/network/threadsafenetworkdiskcache.cpp
@@ -985,7 +986,6 @@ set(HEADERS
   src/core/database.h
   src/core/memorydatabase.h
   src/core/deletefiles.h
-  src/core/filesystemwatcherinterface.h
   src/core/songloader.h
   src/core/taskmanager.h
   src/core/thread.h
@@ -995,6 +995,8 @@ set(HEADERS
   src/core/stylesheetloader.h
   src/core/songmimedata.h
   src/core/appearance.h
+
+  src/filesystemwatcher/filesystemwatcherinterface.h
 
   src/network/networkaccessmanager.h
   src/network/threadsafenetworkdiskcache.h
@@ -1400,14 +1402,14 @@ if(UNIX)
 endif()
 
 if(LINUX)
-  list(APPEND SOURCES src/core/filesystemwatcherinotify.cpp)
-  list(APPEND HEADERS src/core/filesystemwatcherinotify.h)
+  list(APPEND SOURCES src/filesystemwatcher/filesystemwatcherinotify.cpp)
+  list(APPEND HEADERS src/filesystemwatcher/filesystemwatcherinotify.h)
 elseif(WIN32)
-  list(APPEND SOURCES src/core/filesystemwatcherwin.cpp src/core/filesystemwatcherwinthread.cpp)
-  list(APPEND HEADERS src/core/filesystemwatcherwin.h src/core/filesystemwatcherwinthread.h)
+  list(APPEND SOURCES src/filesystemwatcher/filesystemwatcherwin.cpp src/filesystemwatcher/filesystemwatcherwinthread.cpp)
+  list(APPEND HEADERS src/filesystemwatcher/filesystemwatcherwin.h src/filesystemwatcher/filesystemwatcherwinthread.h)
 else()
-  list(APPEND SOURCES src/core/filesystemwatcherqt.cpp)
-  list(APPEND HEADERS src/core/filesystemwatcherqt.h)
+  list(APPEND SOURCES src/filesystemwatcher/filesystemwatcherqt.cpp)
+  list(APPEND HEADERS src/filesystemwatcher/filesystemwatcherqt.h)
 endif()
 
 if(APPLE)

@@ -61,6 +61,7 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 - `network/` — network access manager, disk cache, proxy, and the base classes for HTTP/JSON requests and OAuth.
 - `models/` — common item model classes: base classes for tree models and sort, filter and merge proxy models.
 - `collection/` — music library: backend (SQLite-backed), model, watcher, directory scanning.
+- `filesystemwatcher/` — file system watchers used by the collection watcher: inotify (Linux), Windows, and Qt for other platforms.
 - `playlist/`, `queue/`, `playlistparsers/`, `smartplaylists/` — playlist management and persistence.
 - `tagger/` — tag reading/writing (TagLib), runs in a separate process/thread via a request/reply protocol.
 - `covermanager/`, `lyrics/` — provider frameworks fetching art/lyrics from many web services (one file per provider).

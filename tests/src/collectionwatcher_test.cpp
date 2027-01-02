@@ -68,7 +68,7 @@
 #include "collection/collectionmanager.h"
 #include "collection/collectiondirectory.h"
 #include "collection/collectionwatcher.h"
-#include "core/filesystemwatcherinterface.h"
+#include "filesystemwatcher/filesystemwatcherinterface.h"
 #include "constants/collectionsettings.h"
 #include "constants/timeconstants.h"
 #include "settings/settings.h"

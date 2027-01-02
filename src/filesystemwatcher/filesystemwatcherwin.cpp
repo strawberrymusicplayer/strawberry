@@ -36,7 +36,7 @@
 
 #include "includes/shared_ptr.h"
 #include "utilities/fileutils.h"
-#include "logging.h"
+#include "core/logging.h"
 #include "filesystemwatcherwin.h"
 #include "filesystemwatcherwinthread.h"
 

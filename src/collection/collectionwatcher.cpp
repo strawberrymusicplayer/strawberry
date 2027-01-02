@@ -67,11 +67,11 @@
 #include "engine/ebur128measures.h"
 
 #if defined(Q_OS_LINUX)
-#  include "core/filesystemwatcherinotify.h"
+#  include "filesystemwatcher/filesystemwatcherinotify.h"
 #elif defined(Q_OS_WIN32)
-#  include "core/filesystemwatcherwin.h"
+#  include "filesystemwatcher/filesystemwatcherwin.h"
 #else
-#  include "core/filesystemwatcherqt.h"
+#  include "filesystemwatcher/filesystemwatcherqt.h"
 #endif
 
 #ifdef HAVE_SONGTRACKING

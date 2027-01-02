@@ -26,7 +26,7 @@
 #include <QSignalSpy>
 #include <QCoreApplication>
 
-#include "core/filesystemwatcherinotify.h"
+#include "filesystemwatcher/filesystemwatcherinotify.h"
 
 using namespace Qt::Literals::StringLiterals;
 

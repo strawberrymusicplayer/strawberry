@@ -29,7 +29,7 @@
 #include <QFile>
 #include <QFileInfo>
 
-#include "logging.h"
+#include "core/logging.h"
 #include "filesystemwatcherinotify.h"
 
 FileSystemWatcherInotify::FileSystemWatcherInotify(QObject *parent)
