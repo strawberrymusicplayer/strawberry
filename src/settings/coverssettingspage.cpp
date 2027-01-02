@@ -182,11 +182,15 @@ void CoversSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
 
   QStringList providers;
+  QStringList providers_order;
+  providers_order.reserve(ui_->providers->count());
   for (int i = 0; i < ui_->providers->count(); ++i) {
     const QListWidgetItem *item = ui_->providers->item(i);
+    providers_order << item->text();
     if (item->checkState() == Qt::Checked) providers << item->text();
   }
   s.setValue(kProviders, providers);
+  s.setValue(kProvidersOrder, providers_order);
 
   QStringList types;
   for (int i = 0; i < ui_->types->count(); ++i) {

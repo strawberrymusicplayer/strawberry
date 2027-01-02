@@ -56,6 +56,8 @@ class CoverProviders : public QObject {
  private:
   Q_DISABLE_COPY(CoverProviders)
 
+  static bool ProviderCompareOrder(CoverProvider *a, CoverProvider *b);
+
   static int NextOrderId;
 
   QMap<CoverProvider*, QString> cover_providers_;

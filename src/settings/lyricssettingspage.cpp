@@ -113,14 +113,18 @@ void LyricsSettingsPage::Load() {
 void LyricsSettingsPage::Save() {
 
   QStringList providers;
+  QStringList providers_order;
+  providers_order.reserve(ui_->providers->count());
   for (int i = 0; i < ui_->providers->count(); ++i) {
     const QListWidgetItem *item = ui_->providers->item(i);
+    providers_order << item->text();
     if (item->checkState() == Qt::Checked) providers << item->text();  // clazy:exclude=reserve-candidates
   }
 
   Settings s;
   s.beginGroup(kSettingsGroup);
   s.setValue(kProviders, providers);
+  s.setValue(kProvidersOrder, providers_order);
   s.endGroup();
 
   for (auto it = credential_drafts_.constBegin(); it != credential_drafts_.constEnd(); ++it) {

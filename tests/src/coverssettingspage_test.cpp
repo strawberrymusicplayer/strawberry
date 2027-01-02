@@ -58,7 +58,7 @@ constexpr char kFakeSettingsGroup[] = "FakeCoverProvider";
 // A cover provider with built-in credentials, where the user can use other credentials.
 class FakeCoverProvider : public CoverProvider {
  public:
-  explicit FakeCoverProvider(QObject *parent) : CoverProvider(u"Fake"_s, true, true, 1.0, true, true, nullptr, parent) {}
+  explicit FakeCoverProvider(QObject *parent, const QString &name = u"Fake"_s) : CoverProvider(name, true, true, 1.0, true, true, nullptr, parent) {}
 
   bool has_compiled_api_credentials() const override { return true; }
   bool supports_custom_api_credentials() const override { return true; }
@@ -167,6 +167,29 @@ class CoversSettingsPageTest : public ::testing::Test {
     page.findChild<QRadioButton*>(u"radiobutton_save_albumcover_albumdir"_s)->click();
     TypeText(page, u"lineedit_cover_pattern"_s, pattern);
     ASSERT_EQ(pattern, page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s)->text());
+  }
+
+  // Providers with the saved settings, like after the application is started.
+  static SharedPtr<CoverProviders> ProvidersWithNames(const QStringList &names) {
+    const SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
+    for (const QString &name : names) {
+      cover_providers->AddProvider(new FakeCoverProvider(&*cover_providers, name));
+    }
+    cover_providers->ReloadSettings();
+    return cover_providers;
+  }
+
+  // The names of the providers in the order they are shown, the disabled providers are in parentheses.
+  static QStringList ShownProviders(const SharedPtr<CoverProviders> cover_providers) {
+    CoversSettingsPage page(nullptr, cover_providers);
+    page.Load();
+    const QListWidget *list = page.findChild<QListWidget*>(u"providers"_s);
+    QStringList names;
+    for (int i = 0; i < list->count(); ++i) {
+      const QString name = list->item(i)->text();
+      names << (list->item(i)->checkState() == Qt::Checked ? name : QString(u'(' + name + u')'));
+    }
+    return names;
   }
 };
 
@@ -382,6 +405,53 @@ TEST_F(CoversSettingsPageTest, LastFmDoesNotNeedAuthentication) {
   EXPECT_EQ(u"Last.fm does not need authentication."_s, label_auth_info->text());
   EXPECT_FALSE(button_authenticate->isVisibleTo(&page));
   EXPECT_FALSE(login_state->isVisibleTo(&page));
+
+}
+
+// Regression test: only the order of the enabled providers was saved, so the disabled providers were moved to the end the next time the settings were loaded.
+TEST_F(CoversSettingsPageTest, OrderOfDisabledProvidersIsSaved) {
+
+  const QStringList names = QStringList() << u"First"_s << u"Second"_s << u"Third"_s;
+
+  {
+    CoversSettingsPage page(nullptr, ProvidersWithNames(names));
+    page.Load();
+    page.findChild<QListWidget*>(u"providers"_s)->item(1)->setCheckState(Qt::Unchecked);
+    page.Accept();
+  }
+  EXPECT_EQ(QStringList() << u"First"_s << u"(Second)"_s << u"Third"_s, ShownProviders(ProvidersWithNames(names)));
+
+  // Move the disabled provider to the top.
+  {
+    CoversSettingsPage page(nullptr, ProvidersWithNames(names));
+    page.Load();
+    page.findChild<QListWidget*>(u"providers"_s)->setCurrentRow(1);
+    page.findChild<QPushButton*>(u"providers_up"_s)->click();
+    page.Accept();
+  }
+  const SharedPtr<CoverProviders> cover_providers = ProvidersWithNames(names);
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"First"_s << u"Third"_s, ShownProviders(cover_providers));
+
+  // The order is the same when the settings are loaded again.
+  cover_providers->ReloadSettings();
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"First"_s << u"Third"_s, ShownProviders(cover_providers));
+
+}
+
+// Settings saved by previous versions only have the enabled providers, and a provider added in a new version is not in the saved order.
+TEST_F(CoversSettingsPageTest, ProvidersWithoutSavedOrderAreLast) {
+
+  const QStringList names = QStringList() << u"First"_s << u"Second"_s << u"Third"_s << u"Fourth"_s;
+
+  Settings s;
+  s.beginGroup(CoversSettings::kSettingsGroup);
+  s.setValue(CoversSettings::kProviders, QStringList() << u"Third"_s << u"First"_s);
+  s.sync();
+  EXPECT_EQ(QStringList() << u"Third"_s << u"First"_s << u"(Second)"_s << u"(Fourth)"_s, ShownProviders(ProvidersWithNames(names)));
+
+  s.setValue(CoversSettings::kProvidersOrder, QStringList() << u"Second"_s << u"Removed"_s << u"Third"_s << u"First"_s);
+  s.sync();
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"Third"_s << u"First"_s << u"(Fourth)"_s, ShownProviders(ProvidersWithNames(names)));
 
 }
 

@@ -19,11 +19,11 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QMutex>
 #include <QList>
-#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -51,40 +51,46 @@ LyricsProviders::~LyricsProviders() {
 
 }
 
+// The saved order has all providers, and the enabled providers are saved separately.
+// Settings saved by previous versions only have the enabled providers, and new providers are not in the saved order, so the remaining providers are added last.
 void LyricsProviders::ReloadSettings() {
 
-  QMap<int, QString> all_providers;
-  QList<LyricsProvider*> old_providers = lyrics_providers_.keys();
+  QList<LyricsProvider*> old_providers = List();
+  std::stable_sort(old_providers.begin(), old_providers.end(), ProviderCompareOrder);
+
+  QStringList default_providers_enabled;
   for (LyricsProvider *provider : std::as_const(old_providers)) {
     provider->ReloadSettings();
-    if (!provider->is_enabled()) continue;
-    all_providers.insert(provider->order(), provider->name());
+    if (provider->is_enabled()) default_providers_enabled << provider->name();  // clazy:exclude=reserve-candidates
   }
 
   Settings s;
   s.beginGroup(LyricsSettings::kSettingsGroup);
-  const QStringList providers_enabled = s.value(LyricsSettings::kProviders, QStringList() << all_providers.values()).toStringList();
+  const QStringList providers_enabled = s.value(LyricsSettings::kProviders, default_providers_enabled).toStringList();
+  const QStringList providers_order = s.value(LyricsSettings::kProvidersOrder).toStringList();
   s.endGroup();
 
-  int i = 0;
   QList<LyricsProvider*> new_providers;
-  for (const QString &name : providers_enabled) {
+  new_providers.reserve(old_providers.count());
+  const QStringList names = providers_order + providers_enabled;
+  for (const QString &name : names) {
     LyricsProvider *provider = ProviderByName(name);
-    if (provider) {
-      provider->set_enabled(true);
-      provider->set_order(++i);
-      new_providers << provider;  // clazy:exclude=reserve-candidates
-    }
+    if (provider && !new_providers.contains(provider)) new_providers << provider;
   }
-
-  old_providers = lyrics_providers_.keys();
   for (LyricsProvider *provider : std::as_const(old_providers)) {
-    if (!new_providers.contains(provider)) {
-      provider->set_enabled(false);
-      provider->set_order(++i);
-    }
+    if (!new_providers.contains(provider)) new_providers << provider;
   }
 
+  int i = 0;
+  for (LyricsProvider *provider : std::as_const(new_providers)) {
+    provider->set_enabled(providers_enabled.contains(provider->name()));
+    provider->set_order(++i);
+  }
+
+}
+
+bool LyricsProviders::ProviderCompareOrder(LyricsProvider *a, LyricsProvider *b) {
+  return a->order() < b->order();
 }
 
 LyricsProvider *LyricsProviders::ProviderByName(const QString &name) const {

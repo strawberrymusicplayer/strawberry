@@ -143,6 +143,29 @@ class LyricsSettingsPageTest : public ::testing::Test {
     QTest::keyClick(lineedit, Qt::Key_Delete);
     QTest::keyClicks(lineedit, text);
   }
+
+  // Providers with the saved settings, like after the application is started.
+  static SharedPtr<LyricsProviders> ProvidersWithNames(const QStringList &names) {
+    const SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+    for (const QString &name : names) {
+      lyrics_providers->AddProvider(new FakeLyricsProvider(name, &*lyrics_providers));
+    }
+    lyrics_providers->ReloadSettings();
+    return lyrics_providers;
+  }
+
+  // The names of the providers in the order they are shown, the disabled providers are in parentheses.
+  static QStringList ShownProviders(const SharedPtr<LyricsProviders> lyrics_providers) {
+    LyricsSettingsPage page(nullptr, lyrics_providers);
+    page.Load();
+    const QListWidget *list = page.findChild<QListWidget*>(u"providers"_s);
+    QStringList names;
+    for (int i = 0; i < list->count(); ++i) {
+      const QString name = list->item(i)->text();
+      names << (list->item(i)->checkState() == Qt::Checked ? name : QString(u'(' + name + u')'));
+    }
+    return names;
+  }
 };
 
 // Regression test: the page only compared the fields with their values from before the provider was selected, when they were empty.
@@ -327,6 +350,59 @@ TEST_F(LyricsSettingsPageTest, LoginErrorIsShownAsPlainText) {
   Q_EMIT lyrics_providers->ProviderByName(u"Fake"_s)->AuthenticationFailure(error);
   EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
   EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
+
+}
+
+// Regression test: only the order of the enabled providers was saved, so the disabled providers were moved to the end the next time the settings were loaded.
+TEST_F(LyricsSettingsPageTest, OrderOfDisabledProvidersIsSaved) {
+
+  const QStringList names = QStringList() << u"First"_s << u"Second"_s << u"Third"_s;
+
+  {
+    Settings s;
+    s.beginGroup(LyricsSettings::kSettingsGroup);
+    s.setValue(LyricsSettings::kProviders, names);
+  }
+
+  {
+    LyricsSettingsPage page(nullptr, ProvidersWithNames(names));
+    page.Load();
+    page.findChild<QListWidget*>(u"providers"_s)->item(1)->setCheckState(Qt::Unchecked);
+    page.Accept();
+  }
+  EXPECT_EQ(QStringList() << u"First"_s << u"(Second)"_s << u"Third"_s, ShownProviders(ProvidersWithNames(names)));
+
+  // Move the disabled provider to the top.
+  {
+    LyricsSettingsPage page(nullptr, ProvidersWithNames(names));
+    page.Load();
+    page.findChild<QListWidget*>(u"providers"_s)->setCurrentRow(1);
+    page.findChild<QPushButton*>(u"providers_up"_s)->click();
+    page.Accept();
+  }
+  const SharedPtr<LyricsProviders> lyrics_providers = ProvidersWithNames(names);
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"First"_s << u"Third"_s, ShownProviders(lyrics_providers));
+
+  // The order is the same when the settings are loaded again.
+  lyrics_providers->ReloadSettings();
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"First"_s << u"Third"_s, ShownProviders(lyrics_providers));
+
+}
+
+// Settings saved by previous versions only have the enabled providers, and a provider added in a new version is not in the saved order.
+TEST_F(LyricsSettingsPageTest, ProvidersWithoutSavedOrderAreLast) {
+
+  const QStringList names = QStringList() << u"First"_s << u"Second"_s << u"Third"_s << u"Fourth"_s;
+
+  Settings s;
+  s.beginGroup(LyricsSettings::kSettingsGroup);
+  s.setValue(LyricsSettings::kProviders, QStringList() << u"Third"_s << u"First"_s);
+  s.sync();
+  EXPECT_EQ(QStringList() << u"Third"_s << u"First"_s << u"(Second)"_s << u"(Fourth)"_s, ShownProviders(ProvidersWithNames(names)));
+
+  s.setValue(LyricsSettings::kProvidersOrder, QStringList() << u"Second"_s << u"Removed"_s << u"Third"_s << u"First"_s);
+  s.sync();
+  EXPECT_EQ(QStringList() << u"(Second)"_s << u"Third"_s << u"First"_s << u"(Fourth)"_s, ShownProviders(ProvidersWithNames(names)));
 
 }
 

@@ -50,6 +50,8 @@ class LyricsProviders : public QObject {
   int NextId();
 
  private:
+  static bool ProviderCompareOrder(LyricsProvider *a, LyricsProvider *b);
+
   static int NextOrderId;
 
   QHash<LyricsProvider*, QString> lyrics_providers_;
