@@ -106,6 +106,19 @@ class OSDPrettyTest : public ::testing::Test {
     return opacity_effect ? opacity_effect->opacity() : osd_->windowOpacity();
   }
 
+  // Moves the mouse over the OSD.
+  void Hover() {
+    const QPointF pos(osd_->rect().center());
+    QEnterEvent enter_event(pos, pos, osd_->mapToGlobal(pos));
+    QCoreApplication::sendEvent(osd_.get(), &enter_event);
+  }
+
+  // Moves the mouse away from the OSD.
+  void Leave() {
+    QEvent leave_event(QEvent::Leave);
+    QCoreApplication::sendEvent(osd_.get(), &leave_event);
+  }
+
   // Returns the timer which hides the OSD after the popup duration.
   QTimer *PopupTimer() const {
     const QList<QTimer*> timers = osd_->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
@@ -214,6 +227,53 @@ TEST_F(OSDPrettyTest, ClickStopsTimeout) {
   ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
   EXPECT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
   EXPECT_TRUE(osd_->isVisible());
+
+}
+
+// Regression test: fading set the opacity without the mouse over the OSD, so it was fully visible after fading in under the mouse, and it became visible again before it faded out.
+TEST_F(OSDPrettyTest, StaysTransparentUnderMouseWhileFading) {
+
+  // The window opacity is stored with 8 bits.
+  constexpr qreal kMaximumHoverOpacity = 0.26;
+
+  QTimer *popup_timer = PopupTimer();
+  ASSERT_TRUE(popup_timer);
+
+  osd_->set_popup_duration(5000);
+  osd_->ShowMessage(u"Summary 1"_s, u"Message 1"_s, QImage());
+  Hover();
+  ASSERT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
+  EXPECT_NEAR(Opacity(), 0.25, 0.01);
+
+  Leave();
+  EXPECT_EQ(Opacity(), 1.0);
+
+  Hover();
+  EXPECT_NEAR(Opacity(), 0.25, 0.01);
+  osd_->hide();
+  qreal highest_opacity = 0.0;
+  ASSERT_TRUE(WaitFor([this, &highest_opacity]() {
+    highest_opacity = qMax(highest_opacity, Opacity());
+    return !osd_->isVisible();
+  }));
+  EXPECT_LE(highest_opacity, kMaximumHoverOpacity);
+
+  // The next message is not transparent when the mouse is not over it.
+  osd_->ShowMessage(u"Summary 2"_s, u"Message 2"_s, QImage());
+  EXPECT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+
+}
+
+// The OSD keeps fading out when the mouse leaves it, instead of being fully visible.
+TEST_F(OSDPrettyTest, KeepsFadingWhenMouseLeaves) {
+
+  osd_->set_popup_duration(5000);
+  ShowAndStartFadeOut();
+
+  Hover();
+  Leave();
+  EXPECT_LT(Opacity(), 1.0);
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
 
 }
 

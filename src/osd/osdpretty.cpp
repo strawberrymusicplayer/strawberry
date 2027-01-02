@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -193,6 +193,8 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       popup_duration_(OSDSettings::kDefaultTimeout),
       fading_enabled_(OSDPrettySettings::kDefaultFading),
       fader_(new QTimeLine(kFadeDuration, this)),
+      opacity_(1.0),
+      hovered_(false),
       toggle_mode_(false) {
 
   setWindowTitle(u"OSDPretty"_s);
@@ -445,6 +447,7 @@ void OSDPretty::showEvent(QShowEvent *e) {
 
   UpdateMaximumSize();
 
+  hovered_ = false;
   SetOpacity(fading_enabled_ ? 0.0 : 1.0);
 
   QWidget::showEvent(e);
@@ -804,18 +807,22 @@ void OSDPretty::FaderValueChanged(const qreal value) {
   SetOpacity(value);
 }
 
+// The OSD is made more transparent while the mouse is over it, also while it fades, so the opacity is kept for when the mouse leaves it.
 void OSDPretty::SetOpacity(const qreal opacity) {
+
+  opacity_ = opacity;
+  const qreal shown_opacity = hovered_ ? opacity * kHoverOpacity : opacity;
 
 #ifdef HAVE_LAYERSHELLQT
   // Window opacity is not supported on Wayland, so draw the OSD and its children with the opacity instead.
   if (opacity_effect_) {
-    opacity_effect_->setOpacity(opacity);
-    opacity_effect_->setEnabled(opacity < 1.0);
+    opacity_effect_->setOpacity(shown_opacity);
+    opacity_effect_->setEnabled(shown_opacity < 1.0);
     return;
   }
 #endif
 
-  setWindowOpacity(opacity);
+  setWindowOpacity(shown_opacity);
 
 }
 
@@ -902,7 +909,8 @@ void OSDPretty::enterEvent(QEnterEvent *e) {
   Q_UNUSED(e)
 
   if (mode_ == Mode::Popup) {
-    SetOpacity(kHoverOpacity);
+    hovered_ = true;
+    SetOpacity(opacity_);
   }
 
 }
@@ -911,7 +919,8 @@ void OSDPretty::leaveEvent(QEvent *e) {
 
   Q_UNUSED(e)
 
-  SetOpacity(1.0);
+  hovered_ = false;
+  SetOpacity(opacity_);
 
 }
 
