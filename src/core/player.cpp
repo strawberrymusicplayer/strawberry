@@ -320,6 +320,7 @@ bool Player::ResumePlayback() {
 
 }
 
+// The current track is not in the active playlist anymore when it was removed, or its playlist was closed, while it was loading, it's still played then.
 void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
   if (loading_async_.contains(result.media_url_)) {
@@ -333,11 +334,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
   }
 
   // Might've been an async load, so check we're still on the same item
-  const int current_row = playlist_manager_->active()->current_row();
-  if (current_row == -1) {
-    return;
-  }
-  PlaylistItemPtr current_item = playlist_manager_->active()->current_item();
+  const PlaylistItemPtr current_item = current_item_;
   if (!current_item) {
     return;
   }
@@ -439,7 +436,12 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
       if (update) {
         if (is_current) {
-          playlist_manager_->active()->UpdateItemMetadata(current_row, current_item, song, true);
+          if (current_item == playlist_manager_->active()->current_item()) {
+            playlist_manager_->active()->UpdateItemMetadata(playlist_manager_->active()->current_row(), current_item, song, true);
+          }
+          else {
+            current_item->SetStreamMetadata(song);
+          }
         }
         else if (is_next) {
           playlist_manager_->active()->UpdateItemMetadata(next_row, next_item, song, true);
@@ -449,7 +451,6 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
       if (is_current) {
         qLog(Debug) << "Playing song" << current_item->EffectiveMetadata().title() << Utilities::UrlForLog(result.stream_url_) << "position" << play_offset_nanosec_;
         engine_->Play(result.media_url_, result.stream_url_, pause_, stream_change_type_, song.has_cue(), static_cast<quint64>(song.beginning_nanosec()), song.end_nanosec(), play_offset_nanosec_, song.ebur128_integrated_loudness_lufs());
-        current_item_ = current_item;
         play_offset_nanosec_ = 0;
       }
       else if (is_next && !current_item->EffectiveMetadata().is_module_music() && !AutoCrossfadesTo(next_item)) {

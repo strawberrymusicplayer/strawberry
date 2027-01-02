@@ -1059,6 +1059,77 @@ TEST_F(PlayerTest, PreloadsNextTrackWithSameUrl) {
 
 }
 
+// Regression test: when the current track was removed while it was loading, it was never played, and the engine kept playing the previous track.
+TEST_F(PlayerTest, TrackRemovedWhileLoadingIsPlayedWhenLoaded) {
+
+  enum class RemoveType {
+    Remove,
+    Clear,
+    Close
+  };
+  for (const RemoveType remove_type : {RemoveType::Remove, RemoveType::Clear, RemoveType::Close}) {
+    SCOPED_TRACE(static_cast<int>(remove_type));
+    playlist_manager_->New(u"New"_s);
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    Playlist *playlist = playlist_manager_->active();
+    playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"first"_s) << MakeItem(u"second"_s));
+    const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+    if (HasFatalFailure()) return;
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+
+    switch (remove_type) {
+      case RemoveType::Remove:
+        ASSERT_TRUE(playlist->removeRows(1, 1));
+        break;
+      case RemoveType::Clear:
+        playlist->Clear();
+        break;
+      case RemoveType::Close:
+        ASSERT_TRUE(playlist_manager_->Close(playlist->id()));
+        break;
+    }
+    ASSERT_NE(item, playlist_manager_->active()->current_item());
+
+    SecondTrackLoaded();
+    EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/first"_s) << QUrl(u"https://example.com/second"_s), engine->played_urls);
+    EXPECT_EQ(kSecondTrackOffset, engine->played_offset_nanosec);
+    EXPECT_EQ(item, player_->GetCurrentItem());
+    EXPECT_EQ(QUrl(u"https://example.com/second"_s), item->EffectiveUrl());
+    EXPECT_FALSE(player_->is_current_track_loading());
+  }
+
+}
+
+// Regression test: the error was ignored when the track was removed while it was loading, so the next track was not played.
+TEST_F(PlayerTest, NextTrackIsPlayedWhenRemovedTrackFailsToLoad) {
+
+  SetContinueOnError(true);
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s));
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  ASSERT_TRUE(playlist->removeRows(1, 1));
+  LoadFailed(QUrl(u"test:second"_s));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() == 1; }, 5000));
+  SetContinueOnError(false);
+  LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/first"_s) << QUrl(u"https://example.com/third"_s), engine->played_urls);
+
+}
+
+// Regression test: the stream was never loaded again for a removed track, so it stayed paused.
+TEST_F(PlayerTest, RemovedTrackWithExpiredStreamUrlIsResumed) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+
+  playlist_manager_->active()->Clear();
+  UnPauseWithExpiredStreamUrl();
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s) << QUrl(u"https://example.com/2"_s), engine->played_urls);
+
+}
+
 // The current track ended before the URL was loaded for the next track, so it's the URL for the current track now.
 TEST_F(PlayerTest, NextTrackWithSameUrlPlaysWhenLoadedAfterTrackEnded) {
 
