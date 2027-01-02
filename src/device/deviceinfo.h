@@ -31,12 +31,13 @@
 #include <QList>
 #include <QVariantList>
 #include <QString>
+#include <QStringList>
 #include <QIcon>
 
 #include "core/song.h"
 #include "core/musicstorage.h"
-#include "core/simpletreemodel.h"
-#include "core/simpletreeitem.h"
+#include "models/simpletreemodel.h"
+#include "models/simpletreeitem.h"
 #include "devicedatabasebackend.h"
 
 class DeviceLister;
@@ -83,6 +84,9 @@ class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
 
   void InitFromDb(const DeviceDatabaseBackend::Device &dev);
   DeviceDatabaseBackend::Device SaveToDb() const;
+
+  static QString JoinUniqueIds(const QStringList &unique_ids);
+  static QStringList SplitUniqueIds(const QString &joined_unique_ids);
 
   void InitIcon();
   void LoadIcon(const QVariantList &icons, const QString &name_hint);

@@ -35,7 +35,7 @@
 #include <QKeyCombination>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 
 #include "globalshortcutsmanager.h"
 #include "globalshortcutsbackend.h"

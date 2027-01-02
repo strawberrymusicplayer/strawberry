@@ -67,6 +67,8 @@ class DeviceDatabaseBackend : public QObject {
   int AddDevice(const Device &device);
   void RemoveDevice(const int id);
 
+  void SetUniqueId(const int id, const QString &unique_id);
+
   void SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options);
 
  private Q_SLOTS:

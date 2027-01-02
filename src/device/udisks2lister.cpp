@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <utility>
+#include <limits>
 #include <memory>
 
 #include <QtGlobal>
@@ -38,6 +39,7 @@
 #include <QDBusObjectPath>
 #include <QDBusConnection>
 #include <QDBusError>
+#include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusArgument>
 #include <QJsonArray>
@@ -61,6 +63,8 @@ using std::make_shared;
 
 namespace {
 constexpr char kUDisks2Service[] = "org.freedesktop.UDisks2";
+// libdbus never times out a call with this timeout.
+constexpr int kNoTimeout = std::numeric_limits<int>::max();
 }
 
 Udisks2Lister::Udisks2Lister(QObject *parent) : DeviceLister(parent) {}
@@ -83,7 +87,7 @@ QVariantList Udisks2Lister::DeviceIcons(const QString &id) {
     data = device_data_.value(id);
   }
 
-  return QVariantList() << GuessIconForPath(data.mount_paths.value(0)) << GuessIconForModel(data.vendor, data.model);
+  return QVariantList() << data.ipod_icons << GuessIconForModel(data.vendor, data.model);
 
 }
 
@@ -150,74 +154,110 @@ QList<QUrl> Udisks2Lister::MakeDeviceUrls(const QString &id) {
   QReadLocker locker(&device_data_lock_);
   QList<QUrl> ret;
   if (!device_data_.contains(id)) return ret;
-  const QStringList mount_paths = device_data_.value(id).mount_paths;
-  if (mount_paths.isEmpty()) return ret;
-  ret << MakeUrlFromLocalPath(mount_paths.at(0));
+  const PartitionData data = device_data_.value(id);
+  if (data.mount_paths.isEmpty()) return ret;
+  ret << MakeUrlFromLocalPath(data.mount_paths.at(0), data.is_ipod);
   return ret;
 
 }
 
-void Udisks2Lister::UnmountDevice(const QString &id) {
+// Unmounting can take minutes, when a lot of data written by other programs is still written to a slow device, or when a password is asked for.
+// So the calls have no timeout, and they don't block the thread, other devices can be added and removed, and Strawberry can be closed in the meantime.
+bool Udisks2Lister::UnmountDevice(const QString &id) {
 
-  // Don't hold the lock during the blocking D-Bus calls, since the GUI thread reads the device data.
   QString dbus_path;
   QString dbus_drive_path;
   {
     QReadLocker locker(&device_data_lock_);
-    if (!device_data_.contains(id)) return;
+    if (!device_data_.contains(id)) return false;
     const PartitionData data = device_data_.value(id);
     dbus_path = data.dbus_path;
     dbus_drive_path = data.dbus_drive_path;
   }
 
   OrgFreedesktopUDisks2FilesystemInterface filesystem(QLatin1String(kUDisks2Service), dbus_path, QDBusConnection::systemBus());
+  if (!filesystem.isValid()) return false;
 
-  if (filesystem.isValid()) {
-    auto unmount_result = filesystem.Unmount(QVariantMap());
-    unmount_result.waitForFinished();
+  filesystem.setTimeout(kNoTimeout);
+  QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(filesystem.Unmount(QVariantMap()), this);
+  QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, dbus_drive_path](QDBusPendingCallWatcher *finished_watcher) {
+    finished_watcher->deleteLater();
+    UnmountFinished(id, dbus_drive_path, finished_watcher->error());
+  });
 
-    if (unmount_result.isError()) {
-      qLog(Warning) << "Failed to unmount " << id << ": " << unmount_result.error();
-      return;
-    }
-
-    OrgFreedesktopUDisks2DriveInterface drive(QLatin1String(kUDisks2Service), dbus_drive_path, QDBusConnection::systemBus());
-
-    if (drive.isValid()) {
-      auto eject_result = drive.Eject(QVariantMap());
-      eject_result.waitForFinished();
-
-      if (eject_result.isError()) {
-        qLog(Warning) << "Failed to eject " << id << ": " << eject_result.error();
-      }
-    }
-
-    // Removing the device needs a write lock, since the GUI thread can read the device data at the same time.
-    // It might also have been removed in the meantime, when the unmount was noticed.
-    bool removed = false;
-    {
-      QWriteLocker locker(&device_data_lock_);
-      removed = device_data_.remove(id) > 0;
-    }
-    if (removed) {
-      Q_EMIT DeviceRemoved(id);
-    }
-  }
+  return true;
 
 }
 
+void Udisks2Lister::UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error) {
+
+  DeviceUnmountFinished(id);
+
+  if (error.isValid()) {
+    qLog(Warning) << "Failed to unmount " << id << ": " << error;
+    // It can be unmounted by another program in the meantime.
+    if (error.name() != "org.freedesktop.UDisks2.Error.NotMounted"_L1) {
+      Q_EMIT DeviceUnmountFailed(id, error.message());
+    }
+    return;
+  }
+
+  // The device might already have been removed, when the unmount was noticed.
+  // It's removed before it's ejected, since it can be mounted again by another program in the meantime.
+  bool removed = false;
+  {
+    QWriteLocker locker(&device_data_lock_);
+    removed = device_data_.remove(id) > 0;
+  }
+  if (removed) {
+    Q_EMIT DeviceRemoved(id);
+  }
+
+  OrgFreedesktopUDisks2DriveInterface drive(QLatin1String(kUDisks2Service), dbus_drive_path, QDBusConnection::systemBus());
+  if (!drive.isValid()) return;
+
+  // The device is unmounted, so it can be unplugged also when ejecting it fails.
+  drive.setTimeout(kNoTimeout);
+  QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(drive.Eject(QVariantMap()), this);
+  QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [id](QDBusPendingCallWatcher *finished_watcher) {
+    finished_watcher->deleteLater();
+    if (finished_watcher->isError()) {
+      qLog(Warning) << "Failed to eject " << id << ": " << finished_watcher->error();
+    }
+  });
+
+}
+
+// The free space is read without the lock, since it can block on a slow device, and the GUI thread reads the device data.
 void Udisks2Lister::UpdateDeviceFreeSpace(const QString &id) {
 
-  QWriteLocker locker(&device_data_lock_);
-  if (!device_data_.contains(id)) return;
-  device_data_[id].free_space = Utilities::FileSystemFreeSpace(device_data_.value(id).mount_paths.value(0));
+  QString mount_path;
+  {
+    QReadLocker locker(&device_data_lock_);
+    if (!device_data_.contains(id)) return;
+    mount_path = device_data_.value(id).mount_paths.value(0);
+  }
+
+  const quint64 free_space = Utilities::FileSystemFreeSpace(mount_path);
+
+  {
+    QWriteLocker locker(&device_data_lock_);
+    // The device might have been removed or mounted somewhere else in the meantime.
+    if (!device_data_.contains(id) || device_data_.value(id).mount_paths.value(0) != mount_path) return;
+    device_data_[id].free_space = free_space;
+  }
+
   Q_EMIT DeviceChanged(id);
 
 }
 
+// The signals are connected before the devices are read, so changes in the meantime are handled when this is done.
 bool Udisks2Lister::Init() {
 
   udisks2_interface_ = make_unique<OrgFreedesktopDBusObjectManagerInterface>(QLatin1String(kUDisks2Service), u"/org/freedesktop/UDisks2"_s, QDBusConnection::systemBus());
+
+  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesAdded, this, &Udisks2Lister::DBusInterfaceAdded);
+  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesRemoved, this, &Udisks2Lister::DBusInterfaceRemoved);
 
   QDBusPendingReply<ManagedObjectList> reply = udisks2_interface_->GetManagedObjects();
   reply.waitForFinished();
@@ -228,8 +268,13 @@ bool Udisks2Lister::Init() {
     return false;
   }
 
-  const QList<QDBusObjectPath> paths = reply.value().keys();
-  for (const QDBusObjectPath &path : paths) {
+  const ManagedObjectList objects = reply.value();
+  for (auto object = objects.constBegin(); object != objects.constEnd(); ++object) {
+    const QDBusObjectPath &path = object.key();
+
+    // A job which is already running.
+    DBusInterfaceAdded(path, object.value());
+
     PartitionData partition_data = ReadPartitionData(path);
 
     if (!partition_data.dbus_path.isEmpty()) {
@@ -243,65 +288,57 @@ bool Udisks2Lister::Init() {
     Q_EMIT DeviceAdded(id);
   }
 
-  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesAdded, this, &Udisks2Lister::DBusInterfaceAdded);
-  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesRemoved, this, &Udisks2Lister::DBusInterfaceRemoved);
-
   return true;
 
 }
 
+// The properties of the job are taken from the signal, since a fast job can already be finished and removed, then they can't be read anymore.
 void Udisks2Lister::DBusInterfaceAdded(const QDBusObjectPath &path, const InterfacesAndProperties &interfaces) {
 
-  for (auto interface = interfaces.constBegin(); interface != interfaces.constEnd(); ++interface) {
+  const auto interface = interfaces.constFind(u"org.freedesktop.UDisks2.Job"_s);
+  if (interface == interfaces.constEnd()) return;
 
-    if (interface.key() != "org.freedesktop.UDisks2.Job"_L1) continue;
+  const QString operation = interface->value(u"Operation"_s).toString();
+  const bool is_mount_job = operation == "filesystem-mount"_L1;
+  if (!is_mount_job && operation != "filesystem-unmount"_L1) return;
 
-    SharedPtr<OrgFreedesktopUDisks2JobInterface> job = make_shared<OrgFreedesktopUDisks2JobInterface>(QLatin1String(kUDisks2Service), path.path(), QDBusConnection::systemBus());
-
-    if (!job->isValid()) continue;
-
-    bool is_mount_job = false;
-    if (job->operation() == "filesystem-mount"_L1) {
-      is_mount_job = true;
-    }
-    else if (job->operation() == "filesystem-unmount"_L1) {
-      is_mount_job = false;
-    }
-    else {
-      continue;
-    }
-
-    auto mounted_partitions = job->objects();
-
-    if (mounted_partitions.isEmpty()) {
-      qLog(Warning) << "Empty Udisks2 mount/umount job " << path.path();
-      continue;
-    }
-
-    {
-      QMutexLocker locker(&jobs_lock_);
-      qLog(Debug) << "Adding pending job | DBus Path = " << job->path() << " | IsMountJob = " << is_mount_job << " | First partition = " << mounted_partitions.at(0).path();
-      mounting_jobs_[path].dbus_interface = job;
-      mounting_jobs_[path].is_mount = is_mount_job;
-      mounting_jobs_[path].mounted_partitions = mounted_partitions;
-      QObject::connect(&*job, &OrgFreedesktopUDisks2JobInterface::Completed, this, &Udisks2Lister::JobCompleted);
-    }
+  const QList<QDBusObjectPath> mounted_partitions = qdbus_cast<QList<QDBusObjectPath>>(interface->value(u"Objects"_s));
+  if (mounted_partitions.isEmpty()) {
+    qLog(Warning) << "Empty Udisks2 mount/umount job " << path.path();
+    return;
   }
-}
 
-void Udisks2Lister::DBusInterfaceRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
-  Q_UNUSED(interfaces);
-  if (!isPendingJob(path)) RemoveDevice(path);
-}
+  qLog(Debug) << "Adding pending job | DBus Path = " << path.path() << " | IsMountJob = " << is_mount_job << " | First partition = " << mounted_partitions.at(0).path();
 
-bool Udisks2Lister::isPendingJob(const QDBusObjectPath &job_path) {
+  Udisks2Job job;
+  job.is_mount = is_mount_job;
+  job.mounted_partitions = mounted_partitions;
+  job.dbus_interface = make_shared<OrgFreedesktopUDisks2JobInterface>(QLatin1String(kUDisks2Service), path.path(), QDBusConnection::systemBus());
+  QObject::connect(&*job.dbus_interface, &OrgFreedesktopUDisks2JobInterface::Completed, this, &Udisks2Lister::JobCompleted);
 
   QMutexLocker locker(&jobs_lock_);
+  mounting_jobs_[path] = job;
 
-  if (!mounting_jobs_.contains(job_path)) return false;
+}
 
-  mounting_jobs_.remove(job_path);
-  return true;
+// A fast job can be completed before its signal is connected, so it's finished when it's removed.
+// The mount points are read then, so it doesn't matter if the job failed.
+void Udisks2Lister::DBusInterfaceRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
+
+  Q_UNUSED(interfaces);
+
+  Udisks2Job job;
+  {
+    QMutexLocker locker(&jobs_lock_);
+    job = mounting_jobs_.take(path);
+  }
+
+  if (!job.dbus_interface) {
+    RemoveDevice(path);
+  }
+  else if (!job.finished) {
+    FinishJob(job);
+  }
 
 }
 
@@ -325,22 +362,6 @@ void Udisks2Lister::RemoveDevice(const QDBusObjectPath &device_path) {
 
 }
 
-QList<QDBusObjectPath> Udisks2Lister::GetMountedPartitionsFromDBusArgument(const QDBusArgument &input) {
-
-  QList<QDBusObjectPath> result;
-
-  input.beginArray();
-  while (!input.atEnd()) {
-    QDBusObjectPath extractedPath;
-    input >> extractedPath;
-    result.push_back(extractedPath);
-  }
-  input.endArray();
-
-  return result;
-
-}
-
 void Udisks2Lister::JobCompleted(const bool success, const QString &message) {
 
   Q_UNUSED(message);
@@ -353,20 +374,26 @@ void Udisks2Lister::JobCompleted(const bool success, const QString &message) {
     return;
   }
 
-  // Snapshot the job entry under the lock, then release it before doing DBus I/O below.
-  bool is_mount = false;
-  QList<QDBusObjectPath> mounted_partitions;
+  // Copy the job under the lock, then release it before doing DBus I/O below.
+  Udisks2Job finished_job;
   {
     QMutexLocker locker(&jobs_lock_);
-    if (!mounting_jobs_.contains(jobPath)) return;
-    is_mount = mounting_jobs_.value(jobPath).is_mount;
-    mounted_partitions = mounting_jobs_.value(jobPath).mounted_partitions;
+    const auto it = mounting_jobs_.find(jobPath);
+    if (it == mounting_jobs_.end()) return;
+    it->finished = true;
+    finished_job = *it;
   }
 
-  qLog(Debug) << "Pending Job Completed | Path = " << job->path() << " | Mount? = " << is_mount << " | Success = " << success;
+  FinishJob(finished_job);
 
-  for (const QDBusObjectPath &mounted_object : std::as_const(mounted_partitions)) {
-    if (is_mount) {
+}
+
+void Udisks2Lister::FinishJob(const Udisks2Job &job) {
+
+  qLog(Debug) << "Pending job finished | Path = " << job.dbus_interface->path() << " | Mount? = " << job.is_mount;
+
+  for (const QDBusObjectPath &mounted_object : std::as_const(job.mounted_partitions)) {
+    if (job.is_mount) {
       const PartitionData partition_data = ReadPartitionData(mounted_object);
       if (partition_data.dbus_path.isEmpty()) continue;
       HandleFinishedMountJob(partition_data);
@@ -450,7 +477,7 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
 
       result.label = block.idLabel();
       result.uuid = block.idUUID();
-      result.capacity = drive.size();
+      result.drive_size = drive.size();
 
       if (result.label.isEmpty()) {
         result.friendly_name = result.model + QLatin1Char(' ') + result.uuid;
@@ -465,7 +492,12 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
         result.mount_paths.push_back(mountpoint);
       }
 
+      // The drive can have more than one partition.
+      result.capacity = Utilities::FileSystemCapacity(result.mount_paths.at(0));
+      if (result.capacity == 0) result.capacity = result.drive_size;
       result.free_space = Utilities::FileSystemFreeSpace(result.mount_paths.at(0));
+      result.is_ipod = IsIpod(result.mount_paths.at(0));
+      result.ipod_icons = GuessIconForPath(result.mount_paths.at(0));
     }
   }
 
@@ -473,10 +505,11 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
 
 }
 
+// The size of the drive is part of the ID instead of the capacity of the partition, since devices are saved with this ID.
 QString Udisks2Lister::PartitionData::unique_id() const {
-  return u"Udisks2/%1/%2/%3/%4/%5"_s.arg(serial, vendor, model).arg(capacity).arg(uuid);
+  return u"Udisks2/%1/%2/%3/%4/%5"_s.arg(serial, vendor, model).arg(drive_size).arg(uuid);
 }
 
-Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true) {}
+Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true), finished(false) {}
 
-Udisks2Lister::PartitionData::PartitionData() : capacity(0), free_space(0) {}
+Udisks2Lister::PartitionData::PartitionData() : drive_size(0), capacity(0), free_space(0), is_ipod(false) {}

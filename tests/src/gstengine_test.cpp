@@ -54,7 +54,7 @@
 #include "constants/timeconstants.h"
 #include "constants/backendsettings.h"
 #include "core/taskmanager.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "engine/enginebase.h"
 #include "engine/gstengine.h"
 #include "engine/gstenginepipeline.h"

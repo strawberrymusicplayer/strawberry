@@ -29,8 +29,8 @@
 #include <QSignalSpy>
 #include <QAbstractItemModelTester>
 
-#include "core/simpletreeitem.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreeitem.h"
+#include "models/simpletreemodel.h"
 
 namespace {
 

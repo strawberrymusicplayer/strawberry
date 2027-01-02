@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,7 +35,6 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QTimer>
-#include <QSettings>
 
 #include "constants/behavioursettings.h"
 #include "constants/playlistsettings.h"
@@ -44,11 +43,11 @@
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/urlhandlers.h"
 #include "core/urlhandler.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
+#include "settings/settings.h"
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 #  include "core/sleepinhibitor.h"
 #endif
@@ -321,6 +320,7 @@ bool Player::ResumePlayback() {
 
 }
 
+// The current track is not in the active playlist anymore when it was removed, or its playlist was closed, while it was loading, it's still played then.
 void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
   if (loading_async_.contains(result.media_url_)) {
@@ -334,11 +334,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
   }
 
   // Might've been an async load, so check we're still on the same item
-  const int current_row = playlist_manager_->active()->current_row();
-  if (current_row == -1) {
-    return;
-  }
-  PlaylistItemPtr current_item = playlist_manager_->active()->current_item();
+  const PlaylistItemPtr current_item = current_item_;
   if (!current_item) {
     return;
   }
@@ -440,7 +436,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
       if (update) {
         if (is_current) {
-          playlist_manager_->active()->UpdateItemMetadata(current_row, current_item, song, true);
+          playlist_manager_->UpdateCurrentItemMetadata(current_item, song);
         }
         else if (is_next) {
           playlist_manager_->active()->UpdateItemMetadata(next_row, next_item, song, true);
@@ -450,7 +446,6 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
       if (is_current) {
         qLog(Debug) << "Playing song" << current_item->EffectiveMetadata().title() << Utilities::UrlForLog(result.stream_url_) << "position" << play_offset_nanosec_;
         engine_->Play(result.media_url_, result.stream_url_, pause_, stream_change_type_, song.has_cue(), static_cast<quint64>(song.beginning_nanosec()), song.end_nanosec(), play_offset_nanosec_, song.ebur128_integrated_loudness_lufs());
-        current_item_ = current_item;
         play_offset_nanosec_ = 0;
       }
       else if (is_next && !current_item->EffectiveMetadata().is_module_music() && !AutoCrossfadesTo(next_item)) {
@@ -856,9 +851,20 @@ void Player::Stop(const bool stop_after) {
   engine_->Stop(stop_after);
   playlist_manager_->active()->set_current_row(-1);
   playlist_manager_->active()->reset_played_indexes();
-  current_item_.reset();
+  SetCurrentItem(PlaylistItemPtr());
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
+
+}
+
+// The playlist only clears the stream metadata of its own current item, the previous item is not that anymore when it was removed or its playlist was closed while it was playing.
+void Player::SetCurrentItem(const PlaylistItemPtr &item) {
+
+  const PlaylistItemPtr previous_item = current_item_;
+  current_item_ = item;
+  if (previous_item && previous_item != current_item_) {
+    playlist_manager_->ClearStreamMetadata(previous_item);
+  }
 
 }
 
@@ -876,10 +882,15 @@ void Player::StopAfterCurrent() {
 
 }
 
+// Without a current track there is nothing to restart.
+bool Player::PreviousCanRestartTrack() const {
+  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && playlist_manager_->active()->current_row() != -1;
+}
+
 bool Player::PreviousWouldRestartTrack() const {
 
-  // Check if it has been over two seconds since previous button was pressed, without a current track there is nothing to restart.
-  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && playlist_manager_->active()->current_row() != -1 && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
+  // Check if it has been over two seconds since previous button was pressed.
+  return PreviousCanRestartTrack() && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
 
 }
 
@@ -1065,7 +1076,7 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   }
 
   Playlist *active_playlist = playlist_manager_->active();
-  current_item_ = active_playlist->current_item();
+  SetCurrentItem(active_playlist->current_item());
 
   // play_offset_nanosec_ was already set to offset_nanosec above, and is only raised here if it's too low for the scan requirements.
   play_end_sec_ = 0;
@@ -1084,7 +1095,8 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   }
 
   // The track ID for MPRIS is the same when the current track is played again, so the position is only taken as changed when it's seeked, otherwise the clients keep counting from the previous position.
-  if (same_item) {
+  // For another track, the clients start counting from 0, so they also need the position when it starts at an offset. Without a length it's a stream, which can't start at an offset.
+  if (same_item || (play_offset_nanosec_ > 0 && current_item_->EffectiveMetadata().length_nanosec() > 0)) {
     Q_EMIT Seeked(static_cast<qint64>(play_offset_nanosec_ / 1000));
   }
 
@@ -1201,15 +1213,12 @@ void Player::SeekBackward() {
 void Player::EngineMetadataReceived(const EngineMetadata &engine_metadata) {
 
   if (engine_metadata.type == EngineMetadata::Type::Any || engine_metadata.type == EngineMetadata::Type::Current) {
-    const int current_row = playlist_manager_->active()->current_row();
-    if (current_row != -1) {
-      PlaylistItemPtr item = playlist_manager_->active()->current_item();
-      if (item && engine_metadata.media_url == item->OriginalUrl()) {
-        Song song = item->EffectiveMetadata();
-        song.MergeFromEngineMetadata(engine_metadata);
-        playlist_manager_->active()->UpdateItemMetadata(current_row, item, song, true);
-        return;
-      }
+    const PlaylistItemPtr current_item = current_item_;
+    if (current_item && engine_metadata.media_url == current_item->OriginalUrl()) {
+      Song song = current_item->EffectiveMetadata();
+      song.MergeFromEngineMetadata(engine_metadata);
+      playlist_manager_->UpdateCurrentItemMetadata(current_item, song);
+      return;
     }
   }
 

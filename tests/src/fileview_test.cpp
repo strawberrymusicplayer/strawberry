@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,10 +20,14 @@
 #include "gtest_include.h"
 
 #include <QString>
+#include <QStringList>
 #include <QFile>
 #include <QDir>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QWidget>
 #include <QAbstractItemModel>
 #include <QFileSystemModel>
 #include <QLineEdit>
@@ -31,6 +35,8 @@
 #include <QListView>
 
 #include "fileview/fileview.h"
+#include "fileview/fileviewlist.h"
+#include "deleteconfirmationanswer.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -151,6 +157,22 @@ TEST(FileViewTest, BackSelectsFileSelectedBefore) {
   button_back->click();
   EXPECT_EQ(QDir::toNativeSeparators(dir_album), lineedit_path->text());
   EXPECT_EQ(filename, model->filePath(list->currentIndex()));
+
+}
+
+// Regression test: the confirmation had no parent, so it could be shown on another screen, or behind the main window.
+TEST(FileViewTest, DeleteConfirmationHasParent) {
+
+  FileView view;
+  FileViewList *list = view.findChild<FileViewList*>();
+  ASSERT_TRUE(list);
+
+  const QWidget *parent = nullptr;
+  DeleteConfirmationAnswer answer(QDialogButtonBox::Cancel, [&parent]() { parent = QApplication::activeModalWidget()->parentWidget(); });
+  Q_EMIT list->Delete(QStringList() << u"/music/song.flac"_s);
+
+  EXPECT_EQ(1, answer.shown());
+  EXPECT_EQ(&view, parent);
 
 }
 

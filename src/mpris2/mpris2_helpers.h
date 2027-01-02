@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 
 #include <QObject>
 #include <QVariantMap>
+#include <QDate>
 #include <QDateTime>
 #include <QString>
 #include <QStringList>
@@ -62,7 +63,20 @@ inline void AddMetadata(const QString &key, const QDBusObjectPath &metadata, QVa
 }
 
 inline QString AsMPRISDateTimeType(const qint64 time) {
-  return time > 0 ? QDateTime::fromSecsSinceEpoch(time).toString(Qt::ISODate) : QLatin1String("");
+
+  if (time <= 0) return QString();
+
+  const QDateTime date_time = QDateTime::fromSecsSinceEpoch(time);
+  return date_time.toOffsetFromUtc(date_time.offsetFromUtc()).toString(Qt::ISODate);
+
+}
+
+inline QString YearAsMPRISDateTimeType(const int year) {
+
+  if (year <= 0 || year > 9999) return QString();
+
+  return QDate(year, 1, 1).toString(Qt::ISODate) + QLatin1String("T00:00:00");
+
 }
 
 }  // namespace MPRIS2_Helpers

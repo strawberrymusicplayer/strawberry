@@ -1469,17 +1469,6 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Jalankan</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,8 +3113,8 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
       <translation type="unfinished">Use KGlobalAccel shortcuts when available</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
-      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</translation>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <translation type="unfinished">Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
   <context>
@@ -3566,8 +3555,8 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
       <translation>Pengelola &amp;Sampul</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>K&amp;onsol SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6076,6 +6065,17 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Jeda</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Putar</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6095,16 +6095,8 @@ Apakah Anda yakin ingin melanjutkan?</translation>
       <translation>Pindah turun</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation type="unfinished">Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Pindah naik</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7112,6 +7104,17 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Jalankan</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7398,14 +7401,10 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Jeda</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Putar</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

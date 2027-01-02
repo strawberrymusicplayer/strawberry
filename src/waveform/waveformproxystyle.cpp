@@ -36,7 +36,7 @@
 #include <QStyle>
 #include <QEvent>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/waveformsettings.h"
 #include "utilities/colorutils.h"
 #include "waveform/waveformrenderer.h"

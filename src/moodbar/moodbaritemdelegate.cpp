@@ -27,7 +27,6 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QAbstractItemModel>
-#include <QSettings>
 #include <QItemDelegate>
 #include <QByteArray>
 #include <QUrl>
@@ -39,7 +38,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistview.h"
 #include "playlist/playlistfilter.h"

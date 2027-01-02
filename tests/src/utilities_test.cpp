@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -50,6 +50,7 @@
 #include <QObject>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QTranslator>
 #include <QBuffer>
 
 #ifdef Q_OS_LINUX
@@ -70,6 +71,7 @@
 #include "utilities/envutils.h"
 #include "utilities/xmlutils.h"
 #include "utilities/strutils.h"
+#include "utilities/htmlutils.h"
 #include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/lrcutils.h"
@@ -293,6 +295,37 @@ TEST(UtilitiesTest, PrettySizeUsesLocale) {
 
 }
 
+TEST(UtilitiesTest, CountTextIsEnglishWithoutTranslation) {
+
+  EXPECT_EQ(u"0 songs"_s, Utilities::CountText("Test", "%n song(s)", 0, u"%1 song"_s, u"%1 songs"_s));
+  EXPECT_EQ(u"1 song"_s, Utilities::CountText("Test", "%n song(s)", 1, u"%1 song"_s, u"%1 songs"_s));
+  EXPECT_EQ(u"5 songs"_s, Utilities::CountText("Test", "%n song(s)", 5, u"%1 song"_s, u"%1 songs"_s));
+
+}
+
+TEST(UtilitiesTest, CountTextUsesPluralOfTranslation) {
+
+  class PluralTranslator : public QTranslator {
+   public:
+    bool isEmpty() const override { return false; }
+    QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+      Q_UNUSED(disambiguation)
+      if (QLatin1String(context) != "Test"_L1 || QLatin1String(source_text) != "%n song(s)"_L1) return QString();
+      return n == 1 ? u"%n Lied"_s : u"%n Lieder"_s;
+    }
+  };
+
+  PluralTranslator translator;
+  QCoreApplication::installTranslator(&translator);
+  const QString singular = Utilities::CountText("Test", "%n song(s)", 1, u"%1 song"_s, u"%1 songs"_s);
+  const QString plural = Utilities::CountText("Test", "%n song(s)", 5, u"%1 song"_s, u"%1 songs"_s);
+  QCoreApplication::removeTranslator(&translator);
+
+  EXPECT_EQ(u"1 Lied"_s, singular);
+  EXPECT_EQ(u"5 Lieder"_s, plural);
+
+}
+
 TEST(UtilitiesTest, PrettySize2) {
 
   ASSERT_EQ(Utilities::PrettySize(QSize(22, 32)), u"22x32"_s);
@@ -334,7 +367,20 @@ TEST(UtilitiesTest, DecodeHtmlEntities) {
   ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#38;lt;"_s), u"&lt;"_s);
   ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#38;#60;"_s), u"&#60;"_s);
   ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#x27;&apos;&#39;"_s), u"'''"_s);
-  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"Unknown &nbsp; and &amp stay"_s), u"Unknown &nbsp; and &amp stay"_s);
+  // Unknown entities, and numbers which aren't a character, are kept.
+  const QStringList unknown = QStringList() << u"Unknown &abcd; and &amp stay"_s << u"&;"_s << u"&#;"_s << u"&#x;"_s << u"&#0;"_s << u"&#7;"_s << u"&#55296;"_s << u"&#xDFFF;"_s << u"&#1114112;"_s << u"&#9999999;"_s << u"&#99999999;"_s << u"&EACUTE;"_s;
+  for (const QString &text : unknown) {
+    ASSERT_EQ(Utilities::DecodeHtmlEntities(text), text);
+  }
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#0;&eacute;&abcd;&#233;"_s), u"&#0;é&abcd;é"_s);
+  // Other named entities and numbers.
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&ldquo;Don&rsquo;t&rdquo; &ndash; &hellip;"_s), u"“Don’t” – …"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&Eacute;&eacute;&iexcl;&szlig;&yuml;&frac12;&sup2;"_s), u"Éé¡ßÿ½²"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#8217;&#x2019;&#X2019;&#0039;&#1055;"_s), u"’’’'П"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#127925;"_s), u"🎵"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&#146;&#x80;"_s), u"’€"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"a&nbsp;b&#160;c&#xA0;d"_s), u"a b c d"_s);
+  ASSERT_EQ(Utilities::DecodeHtmlEntities(u"&amp;eacute;"_s), u"&eacute;"_s);
   ASSERT_EQ(Utilities::DecodeHtmlEntities(u"Tom &amp; Jerry &lt;3"_s), u"Tom & Jerry <3"_s);
 
 }

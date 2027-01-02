@@ -1469,17 +1469,6 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Painel</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Executar</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>ligado </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
       <translation>Usar atalhos do KGlobalAccel quando disponível</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Usar os atalhos do X11 não é recomendado e pode fazer com que o teclado fique sem resposta! Os atalhos geralmente devem ser usados através do MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
       <translation>&amp;Gerenciador de capas</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Deseja continuar?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausar</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Reproduzir</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Deseja continuar?</translation>
       <translation>Para baixo</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl + Para cima</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Para cima</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl + Para baixo</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Deseja continuar?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Painel</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Executar</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Deseja continuar?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Pausar</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Reproduzir</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

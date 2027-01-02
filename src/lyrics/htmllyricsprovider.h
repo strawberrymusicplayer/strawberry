@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2022-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2022-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,14 +24,16 @@
 
 #include <QFutureWatcher>
 #include <QVariant>
+#include <QSet>
 #include <QString>
 #include <QUrl>
 #include <QRegularExpression>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "lyricsprovider.h"
 #include "lyricssearchrequest.h"
+#include "lyricssearchresult.h"
 
 class QNetworkReply;
 
@@ -41,13 +43,21 @@ class HtmlLyricsProvider : public LyricsProvider {
  public:
   explicit HtmlLyricsProvider(const QString &name, const bool enabled, const QString &start_tag, const QString &end_tag, const QString &lyrics_start, const bool multiple, const SharedPtr<NetworkAccessManager> network, QObject *parent);
 
+  void CancelSearch(const int id) override;
+
   static QString ParseLyricsFromHTML(const QString &content, const QRegularExpression &start_tag, const QRegularExpression &end_tag, const QRegularExpression &lyrics_start, const bool multiple, const QList<QRegularExpression> &regex_removes = {});
+
+ private:
+  static bool IsNoLyricsNote(const QString &text);
 
  protected:
   virtual QUrl Url(const LyricsSearchRequest &request) = 0;
 
   virtual bool UseFakeUserAgent() const { return false; }
+  virtual QString AlternativeArtist(const QString &artist) const;
 
+  void EndSearch(const int id, const LyricsSearchRequest &request, const LyricsSearchResults &results = LyricsSearchResults());
+  void SearchFailed(const int id);
   void ParseLyricsFromHTMLFinished(QFutureWatcher<QString> *watcher, const int id, const LyricsSearchRequest &request);
 
  protected Q_SLOTS:
@@ -62,6 +72,7 @@ class HtmlLyricsProvider : public LyricsProvider {
   const QRegularExpression start_tag_re_;
   const QRegularExpression end_tag_re_;
   const QRegularExpression lyrics_start_re_;
+  QSet<int> active_searches_;
 
   Q_DISABLE_COPY_MOVE(HtmlLyricsProvider)
 };

@@ -90,6 +90,11 @@ DeleteConfirmationDialog::DeleteConfirmationDialog(const QStringList &files, QWi
   button_box_->setStandardButtons(QDialogButtonBox::Yes|QDialogButtonBox::Cancel);
   QObject::connect(button_box_, &QDialogButtonBox::clicked, this, &DeleteConfirmationDialog::ButtonClicked);
 
+  // Without a default button, Qt uses the first one, then the files would be deleted when Enter is pressed by mistake.
+  QPushButton *button_cancel = button_box_->button(QDialogButtonBox::Cancel);
+  button_cancel->setDefault(true);
+  button_cancel->setFocus();
+
   // Add layout
   QGridLayout *grid = new QGridLayout(this);
   grid->addWidget(label_icon,        0, 0, 2, 1, Qt::AlignTop);

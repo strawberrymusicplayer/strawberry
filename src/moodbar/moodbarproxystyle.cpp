@@ -20,7 +20,6 @@
  */
 
 #include <QProxyStyle>
-#include <QSettings>
 #include <QPixmap>
 #include <QPainter>
 #include <QPen>
@@ -36,7 +35,7 @@
 #include <QStyle>
 #include <QEvent>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 #include "moodbarproxystyle.h"
 #include "moodbarrenderer.h"

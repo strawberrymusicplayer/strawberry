@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,7 +52,6 @@
 #include <QRadialGradient>
 #include <QGradient>
 #include <QPointF>
-#include <QSettings>
 #include <QFlags>
 #include <QGraphicsOpacityEffect>
 #include <QtEvents>
@@ -61,7 +60,7 @@
 #  include <qpa/qplatformnativeinterface.h>
 #endif
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 
 #ifdef HAVE_LAYERSHELLQT
@@ -196,6 +195,8 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       popup_duration_(OSDSettings::kDefaultTimeout),
       fading_enabled_(OSDPrettySettings::kDefaultFading),
       fader_(new QTimeLine(kFadeDuration, this)),
+      opacity_(1.0),
+      hovered_(false),
       toggle_mode_(false) {
 
   setWindowTitle(u"OSDPretty"_s);
@@ -448,6 +449,7 @@ void OSDPretty::showEvent(QShowEvent *e) {
 
   UpdateMaximumSize();
 
+  hovered_ = false;
   SetOpacity(fading_enabled_ ? 0.0 : 1.0);
 
   QWidget::showEvent(e);
@@ -583,9 +585,18 @@ void OSDPretty::Load() {
 
 }
 
+// The timeout is started when the OSD is shown or has faded in, so when the duration was disabled until now, it's started here for the shown OSD.
 void OSDPretty::ReloadSettings() {
+
   Load();
-  if (isVisible()) update();
+
+  if (!isVisible()) return;
+
+  update();
+  if (mode_ == Mode::Popup && !disable_duration() && !timeout_->isActive() && fader_->state() != QTimeLine::Running) {
+    timeout_->start(popup_duration_);
+  }
+
 }
 
 QRect OSDPretty::BoxBorder() const {
@@ -770,6 +781,7 @@ void OSDPretty::ShowMessage(const QString &summary, const QString &message, cons
 
 }
 
+// Only a visible OSD is faded out, otherwise the next message is taken for a message during the fade-out, and the hidden OSD is not shown.
 void OSDPretty::setVisible(bool visible) {
 
   // Stop the timeout when the OSD is hidden, also when it's clicked before the timeout, otherwise the timeout can fade out the next message while it fades in.
@@ -777,7 +789,7 @@ void OSDPretty::setVisible(bool visible) {
     timeout_->stop();
   }
 
-  if (!visible && fading_enabled_ && fader_->direction() == QTimeLine::Forward) {
+  if (!visible && isVisible() && fading_enabled_ && fader_->direction() == QTimeLine::Forward) {
     fader_->setDirection(QTimeLine::Backward);
     fader_->start();
   }
@@ -819,18 +831,22 @@ void OSDPretty::FaderValueChanged(const qreal value) {
   SetOpacity(value);
 }
 
+// The OSD is made more transparent while the mouse is over it, also while it fades, so the opacity is kept for when the mouse leaves it.
 void OSDPretty::SetOpacity(const qreal opacity) {
+
+  opacity_ = opacity;
+  const qreal shown_opacity = hovered_ ? opacity * kHoverOpacity : opacity;
 
 #ifdef HAVE_LAYERSHELLQT
   // Window opacity is not supported on Wayland, so draw the OSD and its children with the opacity instead.
   if (opacity_effect_) {
-    opacity_effect_->setOpacity(opacity);
-    opacity_effect_->setEnabled(opacity < 1.0);
+    opacity_effect_->setOpacity(shown_opacity);
+    opacity_effect_->setEnabled(shown_opacity < 1.0);
     return;
   }
 #endif
 
-  setWindowOpacity(opacity);
+  setWindowOpacity(shown_opacity);
 
 }
 
@@ -917,7 +933,8 @@ void OSDPretty::enterEvent(QEnterEvent *e) {
   Q_UNUSED(e)
 
   if (mode_ == Mode::Popup) {
-    SetOpacity(kHoverOpacity);
+    hovered_ = true;
+    SetOpacity(opacity_);
   }
 
 }
@@ -926,7 +943,8 @@ void OSDPretty::leaveEvent(QEvent *e) {
 
   Q_UNUSED(e)
 
-  SetOpacity(1.0);
+  hovered_ = false;
+  SetOpacity(opacity_);
 
 }
 

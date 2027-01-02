@@ -29,7 +29,7 @@
 #include <QRegularExpression>
 
 #include "core/song.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "radiomodel.h"

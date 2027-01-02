@@ -44,7 +44,7 @@
 
 #include "utilities/styleutils.h"
 #include "constants/appearancesettings.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/colorutils.h"
 #include "widgets/fancytabwidget.h"
 #include "widgets/fancytabbar.h"

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,6 +27,9 @@ class FilterParserSearchTermComparator {
   explicit FilterParserSearchTermComparator();
   virtual ~FilterParserSearchTermComparator();
   virtual bool Matches(const QVariant &value) const = 0;
+
+ protected:
+  static int RoundedRating(const float rating);
 
  private:
   Q_DISABLE_COPY(FilterParserSearchTermComparator)

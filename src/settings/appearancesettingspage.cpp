@@ -48,7 +48,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSpinBox>
-#include <QSettings>
 
 #include "appearancesettingspage.h"
 #include "constants/appearancesettings.h"
@@ -56,9 +55,9 @@
 #include "utilities/styleutils.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "core/appearance.h"
 #include "widgets/fancytabwidget.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "ui_appearancesettingspage.h"

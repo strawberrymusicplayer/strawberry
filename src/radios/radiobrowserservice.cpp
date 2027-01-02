@@ -32,9 +32,9 @@
 #include <QJsonArray>
 #include <QRandomGenerator>
 
-#include "core/networkaccessmanager.h"
 #include "core/taskmanager.h"
 #include "core/iconloader.h"
+#include "network/networkaccessmanager.h"
 #include "settings/radiosettingspage.h"
 #include "radiobrowserservice.h"
 #include "radiochannel.h"

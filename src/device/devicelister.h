@@ -27,6 +27,8 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QList>
+#include <QMutex>
+#include <QSet>
 #include <QMetaType>
 #include <QVariantList>
 #include <QVariantMap>
@@ -57,8 +59,11 @@ class DeviceLister : public QObject {
   virtual quint64 DeviceFreeSpace(const QString &id) = 0;
   virtual QVariantMap DeviceHardwareInfo(const QString &id) = 0;
   virtual bool DeviceNeedsMount(const QString &id) { Q_UNUSED(id); return false; }
+  virtual bool CanUnmountDevice(const QString &id) { Q_UNUSED(id); return true; }
 
   virtual bool AskForScan(const QString &id) const { Q_UNUSED(id); return true; }
+
+  virtual QString OldUniqueId(const QString &id) const { Q_UNUSED(id); return QString(); }
 
   virtual QString MakeFriendlyName(const QString &id) = 0;
   virtual QList<QUrl> MakeDeviceUrls(const QString &id) = 0;
@@ -66,6 +71,9 @@ class DeviceLister : public QObject {
   virtual int MountDeviceAsync(const QString &id);
 
   virtual void UnmountDeviceAsync(const QString &id);
+  bool IsUnmountingDevice(const QString &id);
+
+  virtual void SetDeviceFreeSpace(const QString &id, const quint64 free_space);
 
   virtual bool CopyMusic() { return true; }
 
@@ -73,7 +81,7 @@ class DeviceLister : public QObject {
   virtual void UpdateDeviceFreeSpace(const QString &id) = 0;
   virtual void ShutDown() {}
   virtual void MountDevice(const QString &id, const int request_id);
-  virtual void UnmountDevice(const QString &id) { Q_UNUSED(id); }
+  virtual bool UnmountDevice(const QString &id) { Q_UNUSED(id); return false; }
   virtual void Exit();
 
  Q_SIGNALS:
@@ -81,14 +89,18 @@ class DeviceLister : public QObject {
   void DeviceRemoved(const QString &id);
   void DeviceChanged(const QString &id);
   void DeviceMounted(const QString &id, const int request_id, const bool success);
+  void DeviceMountFailed(const QString &id, const QString &error);
+  void DeviceUnmountFailed(const QString &id, const QString &error);
   void ExitFinished();
 
  protected:
   virtual bool Init() = 0;
-  QUrl MakeUrlFromLocalPath(const QString &path) const;
+  bool DeviceUnmountStarted(const QString &id);
+  void DeviceUnmountFinished(const QString &id);
+  static QUrl MakeUrlFromLocalPath(const QString &path, const bool is_ipod);
   static bool IsIpod(const QString &path);
 
-  QVariantList GuessIconForPath(const QString &path);
+  static QVariantList GuessIconForPath(const QString &path);
   static QVariantList GuessIconForModel(const QString &vendor, const QString &model);
 
  protected:
@@ -100,6 +112,9 @@ class DeviceLister : public QObject {
   void ThreadStarted();
 
  private:
+  QMutex mutex_unmounting_ids_;
+  QSet<QString> unmounting_ids_;
+
   Q_DISABLE_COPY(DeviceLister)
 };
 

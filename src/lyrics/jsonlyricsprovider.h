@@ -30,7 +30,7 @@
 #include <QJsonObject>
 
 #include "includes/shared_ptr.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 #include "lyricsprovider.h"
 
 class NetworkAccessManager;

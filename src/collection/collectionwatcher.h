@@ -37,6 +37,7 @@
 #include <QMutex>
 
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 

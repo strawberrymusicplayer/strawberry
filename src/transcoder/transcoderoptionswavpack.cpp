@@ -21,13 +21,12 @@
 
 #include <QWidget>
 #include <QString>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionswavpack.h"
 #include "ui_transcoderoptionswavpack.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/wavpackenc";

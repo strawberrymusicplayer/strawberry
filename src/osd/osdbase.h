@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -37,13 +37,13 @@
 #include "constants/notificationssettings.h"
 
 class OSDPretty;
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 
 class OSDBase : public QObject {
   Q_OBJECT
 
  public:
-  explicit OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
+  explicit OSDBase(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent = nullptr);
   ~OSDBase() override;
 
   QColor album_cover_color() const;
@@ -62,6 +62,7 @@ class OSDBase : public QObject {
   void ReloadSettings();
 
   void SongChanged(const Song &song);
+  void SongMetadataChanged(const Song &song);
   void Paused();
   void Resumed();
   void Stopped();
@@ -82,9 +83,6 @@ class OSDBase : public QObject {
  Q_SIGNALS:
   void AlbumCoverColorChanged(const QColor &color);
 
- protected:
-  void UpdateType();
-
  private:
   enum class MessageType {
     Summary,
@@ -100,11 +98,10 @@ class OSDBase : public QObject {
   virtual void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage());
 
  private:
-  const SharedPtr<SystemTrayIcon> tray_icon_;
+  const SharedPtr<SystemTrayIconInterface> tray_icon_;
   OSDPretty *pretty_popup_;
 
   int timeout_msec_;
-  OSDSettings::Type configured_type_;
   OSDSettings::Type type_;
   bool show_on_volume_change_;
   bool show_art_;

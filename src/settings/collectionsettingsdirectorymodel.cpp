@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -34,19 +34,13 @@ CollectionSettingsDirectoryModel::CollectionSettingsDirectoryModel(QObject *pare
 
 void CollectionSettingsDirectoryModel::AddDirectory(const QString &path) {
 
+  if (paths_.contains(path)) return;
+
   QStandardItem *item = new QStandardItem(path);
   item->setIcon(dir_icon_);
   appendRow(item);
 
   paths_ << path;
-
-}
-
-void CollectionSettingsDirectoryModel::AddDirectories(const QStringList &paths) {
-
-  for (const QString &path : paths) {
-    AddDirectory(path);
-  }
 
 }
 
@@ -61,5 +55,12 @@ void CollectionSettingsDirectoryModel::RemoveDirectory(const QModelIndex &idx) {
   if (paths_.contains(path)) {
     paths_.removeAll(path);
   }
+
+}
+
+void CollectionSettingsDirectoryModel::RemoveAllDirectories() {
+
+  removeRows(0, rowCount());
+  paths_.clear();
 
 }

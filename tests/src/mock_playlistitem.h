@@ -25,9 +25,9 @@
 
 #include <QVariant>
 #include <QUrl>
+#include <QSqlRecord>
 
 #include "core/song.h"
-#include "core/sqlrow.h"
 #include "playlist/playlistitem.h"
 
 // clazy:excludeall=returning-void-expression,function-args-by-value
@@ -41,7 +41,7 @@ class MockPlaylistItem : public PlaylistItem {
   MOCK_METHOD1(SetStreamMetadata, void(const Song &song));
   MOCK_METHOD0(ClearStreamMetadata, void());
   MOCK_METHOD1(SetArtManual, void(const QUrl &cover_url));
-  MOCK_METHOD1(InitFromQuery, bool(const SqlRow &settings));
+  MOCK_METHOD1(InitFromQuery, bool(const QSqlRecord &record));
   MOCK_CONST_METHOD1(DatabaseValue, QVariant(DatabaseColumn));
 };
 

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +25,6 @@
 
 #include "collectionplaylistitem.h"
 
-class SqlRow;
 
 CollectionPlaylistItem::CollectionPlaylistItem(const Song::Source source, const QUuid &uuid) : PlaylistItem(source, uuid) {
   song_.set_source(source);
@@ -33,7 +32,7 @@ CollectionPlaylistItem::CollectionPlaylistItem(const Song::Source source, const 
 
 CollectionPlaylistItem::CollectionPlaylistItem(const Song &song, const bool signal) : PlaylistItem(song.source(), QUuid(), signal), song_(song) {}
 
-bool CollectionPlaylistItem::InitFromQuery(const SqlRow &query) {
+bool CollectionPlaylistItem::InitFromQuery(const QSqlRecord &record) {
 
   int col = 0;
   switch (source_) {
@@ -45,7 +44,7 @@ bool CollectionPlaylistItem::InitFromQuery(const SqlRow &query) {
       break;
   }
 
-  song_.InitFromQuery(query, true, col);
+  song_.InitFromQuery(record, true, col);
 
   return song_.is_valid();
 

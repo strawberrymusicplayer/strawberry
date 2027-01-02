@@ -31,12 +31,15 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QMutex>
+#include <QPointer>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QMetaType>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 
 #include "includes/scopedgobject.h"
 #include "devicelister.h"
@@ -60,13 +63,14 @@ class GioLister : public DeviceLister {
   quint64 DeviceFreeSpace(const QString &id) override;
   QVariantMap DeviceHardwareInfo(const QString &id) override;
   bool DeviceNeedsMount(const QString &id) override;
+  bool CanUnmountDevice(const QString &id) override;
 
   QString MakeFriendlyName(const QString &id) override;
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
 
  public Q_SLOTS:
   void MountDevice(const QString &id, const int request_id) override;
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
 
  protected:
@@ -74,22 +78,26 @@ class GioLister : public DeviceLister {
 
  private:
   struct DeviceInfo {
-    DeviceInfo() : drive_removable(false), filesystem_size(0), filesystem_free(0), invalid_enclosing_mount(false), is_system_internal(false) {}
+    DeviceInfo() : volume_is_device(false), volume_can_eject(false), drive_removable(false), filesystem_size(0), filesystem_free(0), is_ipod(false), invalid_enclosing_mount(false), is_system_internal(false) {}
 
     QString unique_id() const;
     bool is_suitable() const;
 
     static QString ConvertAndFree(char *str);
+    static bool IsDeviceVolume(GVolume *volume);
     void ReadDriveInfo(GDrive *drive);
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
     void ReadFilesystemInfo();
+    void ReadIpodInfo();
 
     ScopedGObject<GVolume> volume_ptr;
     QString volume_name;
     QString volume_unix_device;
     QString volume_root_uri;
     QString volume_uuid;
+    bool volume_is_device;
+    bool volume_can_eject;
 
     ScopedGObject<GDrive> drive_ptr;
     QString drive_name;
@@ -101,23 +109,30 @@ class GioLister : public DeviceLister {
     QString mount_uri;
     QString mount_name;
     QStringList mount_icon_names;
-    QString mount_uuid;
     quint64 filesystem_size;
     quint64 filesystem_free;
     QString filesystem_type;
+    bool is_ipod;
+    QVariantList ipod_icons;
 
     bool invalid_enclosing_mount;
     bool is_system_internal;
   };
 
+  struct DeviceRequest {
+    QPointer<GioLister> lister;
+    QString id;
+  };
+
   void VolumeAdded(GVolume *volume);
   void VolumeRemoved(GVolume *volume);
+  void VolumeUnmounted(GVolume *volume);
 
   void MountAdded(GMount *mount);
   void MountChanged(GMount *mount);
   void MountRemoved(GMount *mount);
 
-  static bool IsHandledByOtherLister(const DeviceInfo &device_info);
+  static bool IsIgnored(const DeviceInfo &device_info);
   void AddVolume(DeviceInfo device_info);
   void AddMount(DeviceInfo device_info);
   void ChangeMount(DeviceInfo device_info);
@@ -131,6 +146,7 @@ class GioLister : public DeviceLister {
   static void MountRemovedCallback(GVolumeMonitor *volume_monitor, GMount *mount, gpointer instance);
 
   static void VolumeMountFinished(GObject *object, GAsyncResult *result, gpointer instance);
+  static void UnmountFinished(const QString &error, DeviceRequest *device_request);
   static void VolumeEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountUnmountFinished(GObject *object, GAsyncResult *result, gpointer instance);
@@ -147,6 +163,7 @@ class GioLister : public DeviceLister {
 
   QMutex mutex_;
   QMap<QString, DeviceInfo> devices_;
+  QSet<QString> mounting_ids_;
 };
 
 template<typename T>

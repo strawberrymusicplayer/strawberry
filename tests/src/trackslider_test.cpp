@@ -34,7 +34,7 @@
 #include "widgets/tracksliderslider.h"
 #include "widgets/tracksliderpopup.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "widgets/trackslider.h"
 
 #if defined(HAVE_MOODBAR) && defined(HAVE_WAVEFORM)

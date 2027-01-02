@@ -35,7 +35,7 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 
-#include "settings.h"
+#include "settings/settings.h"
 #include "appearance.h"
 #include "constants/appearancesettings.h"
 #include "utilities/colorutils.h"

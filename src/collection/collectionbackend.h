@@ -43,6 +43,7 @@
 #include "core/song.h"
 #include "collectionquery.h"
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 
 class QThread;
 class TaskManager;

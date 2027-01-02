@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,6 +27,7 @@
 #include <QDialogButtonBox>
 #include <QString>
 #include <QFlags>
+#include <QEvent>
 #include <QFont>
 #include <QLabel>
 #include <QPushButton>
@@ -145,11 +146,28 @@ AboutDialog::AboutDialog(QWidget *parent) : QDialog(parent), ui_{} {
 
   ui_.label_title->setFont(title_font);
   ui_.label_title->setText(windowTitle());
+  UpdateText();
+
+  ui_.buttonBox->button(QDialogButtonBox::Close)->setShortcut(QKeySequence::Close);
+
+}
+
+void AboutDialog::changeEvent(QEvent *e) {
+
+  if (e->type() == QEvent::PaletteChange) {
+    UpdateText();
+  }
+
+  QDialog::changeEvent(e);
+
+}
+
+// The links have the text color of the palette, so the text is set again when the palette changes.
+void AboutDialog::UpdateText() {
+
   ui_.label_text->setText(MainHtml());
   ui_.text_contributors->document()->setDefaultStyleSheet(QStringLiteral("a {color: %1; }").arg(palette().text().color().name()));
   ui_.text_contributors->setText(ContributorsHtml());
-
-  ui_.buttonBox->button(QDialogButtonBox::Close)->setShortcut(QKeySequence::Close);
 
 }
 

@@ -18,11 +18,10 @@
  */
 
 #include <QWidget>
-#include <QSettings>
 #include <QToolButton>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/appearancesettings.h"
 #include "radioviewcontainer.h"
 #include "ui_radioviewcontainer.h"

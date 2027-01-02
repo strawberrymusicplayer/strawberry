@@ -61,7 +61,6 @@
 #include <QKeySequence>
 #include <QAbstractItemView>
 #include <QScrollBar>
-#include <QSettings>
 #include <QFlags>
 #include <QSize>
 #include <QtEvents>
@@ -70,10 +69,10 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "core/database.h"
-#include "core/networkaccessmanager.h"
 #include "core/songmimedata.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/strutils.h"
 #include "utilities/fileutils.h"
 #include "utilities/imageutils.h"

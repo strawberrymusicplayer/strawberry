@@ -41,13 +41,12 @@
 #include <QList>
 #include <QTimer>
 #include <QMenu>
-#include <QSettings>
 #include <QToolButton>
 #include <QKeyEvent>
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "collectionfilteroptions.h"
 #include "collectionmodel.h"
 #include "collectionfilter.h"

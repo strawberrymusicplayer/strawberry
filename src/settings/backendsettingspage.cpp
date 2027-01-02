@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,7 +24,6 @@
 
 #include <QtGlobal>
 #include <QWidget>
-#include <QSettings>
 #include <QMetaType>
 #include <QVariant>
 #include <QString>
@@ -45,7 +44,6 @@
 #include "constants/backendsettings.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/player.h"
 #include "engine/enginebase.h"
 #include "engine/enginedevice.h"
@@ -54,6 +52,7 @@
 #include "widgets/lineedit.h"
 #include "widgets/stickyslider.h"
 #include "settings/settingspage.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "ui_backendsettingspage.h"
 
@@ -91,7 +90,11 @@ BackendSettingsPage::BackendSettingsPage(SettingsDialog *dialog, const SharedPtr
       ui_(new Ui_BackendSettingsPage),
       player_(player),
       audio_device_listers_(audio_device_listers),
-      configloaded_(false) {
+      configloaded_(false),
+      fading_disabled_(false),
+      disabled_fadeout_stop_(false),
+      disabled_fadeout_cross_(false),
+      disabled_fadeout_auto_(false) {
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"soundcard"_s, true, 0, 32));
@@ -135,6 +138,7 @@ BackendSettingsPage::~BackendSettingsPage() {
 void BackendSettingsPage::Load() {
 
   configloaded_ = false;
+  fading_disabled_ = false;
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -750,6 +754,8 @@ int BackendSettingsPage::FindDevice(const QComboBox *combobox, const QVariant &d
 
 }
 
+// The fading options are unchecked when the output or device does not support fading, they are remembered so they are restored when one which supports it is selected again.
+// Checking the options calls this function again, so fading_disabled_ is set first.
 void BackendSettingsPage::FadingOptionsChanged() {
 
   if (!configloaded_) return;
@@ -759,8 +765,20 @@ void BackendSettingsPage::FadingOptionsChanged() {
   const bool alsa_hw = player_->engine()->ALSADeviceSupport(output.name) && !ui_->lineedit_device->text().isEmpty() && (ui_->lineedit_device->text().contains(kRegex_ALSA_HW) || ui_->lineedit_device->text().contains(kRegex_ALSA_PlugHW));
   if (fading_supported && !alsa_hw) {
     ui_->groupbox_fading->setEnabled(true);
+    if (fading_disabled_) {
+      fading_disabled_ = false;
+      ui_->checkbox_fadeout_stop->setChecked(disabled_fadeout_stop_);
+      ui_->checkbox_fadeout_cross->setChecked(disabled_fadeout_cross_);
+      ui_->checkbox_fadeout_auto->setChecked(disabled_fadeout_auto_);
+    }
   }
   else {
+    if (!fading_disabled_) {
+      fading_disabled_ = true;
+      disabled_fadeout_stop_ = ui_->checkbox_fadeout_stop->isChecked();
+      disabled_fadeout_cross_ = ui_->checkbox_fadeout_cross->isChecked();
+      disabled_fadeout_auto_ = ui_->checkbox_fadeout_auto->isChecked();
+    }
     ui_->groupbox_fading->setDisabled(true);
     ui_->checkbox_fadeout_stop->setChecked(false);
     ui_->checkbox_fadeout_cross->setChecked(false);

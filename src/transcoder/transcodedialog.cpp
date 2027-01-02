@@ -53,7 +53,6 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QDialogButtonBox>
-#include <QSettings>
 #include <QTimerEvent>
 #include <QShowEvent>
 #include <QCloseEvent>
@@ -61,7 +60,7 @@
 
 #include "core/iconloader.h"
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/filefilterconstants.h"
 #include "constants/transcodersettings.h"
 #include "utilities/screenutils.h"

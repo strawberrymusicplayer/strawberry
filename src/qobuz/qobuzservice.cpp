@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,19 +33,18 @@
 #include <QJsonValue>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QSslError>
 #include <QScopedPointer>
 #include <QDesktopServices>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
-#include "core/localredirectserver.h"
 #include "core/database.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
+#include "network/localredirectserver.h"
 #include "utilities/urlutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
@@ -280,16 +279,6 @@ void QobuzService::ReloadSettings() {
   user_auth_token_ = s.value(QobuzSettings::kUserAuthToken).toString();
 
   s.endGroup();
-
-}
-
-void QobuzService::Authenticate(const QString &app_id, const QString &app_secret, const QString &private_key) {
-
-  app_id_ = app_id;
-  app_secret_ = app_secret;
-  private_key_ = private_key;
-
-  Authenticate();
 
 }
 

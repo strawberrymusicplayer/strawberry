@@ -35,8 +35,10 @@
 #include <QUrl>
 #include <QDBusObjectPath>
 #include <QDBusArgument>
+#include <QDBusError>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QVariantList>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
@@ -66,7 +68,7 @@ class Udisks2Lister : public DeviceLister {
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
 
  protected:
@@ -78,16 +80,18 @@ class Udisks2Lister : public DeviceLister {
   void JobCompleted(const bool success, const QString &message);
 
  private:
-  bool isPendingJob(const QDBusObjectPath &job_path);
   void RemoveDevice(const QDBusObjectPath &device_path);
-  static QList<QDBusObjectPath> GetMountedPartitionsFromDBusArgument(const QDBusArgument &input);
+  void UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error);
 
   struct Udisks2Job {
     Udisks2Job();
     bool is_mount;
+    bool finished;
     QList<QDBusObjectPath> mounted_partitions;
     SharedPtr<OrgFreedesktopUDisks2JobInterface> dbus_interface;
   };
+
+  void FinishJob(const Udisks2Job &job);
 
   QMutex jobs_lock_;
   QMap<QDBusObjectPath, Udisks2Job> mounting_jobs_;
@@ -104,6 +108,7 @@ class Udisks2Lister : public DeviceLister {
     QString serial;
     QString vendor;
     QString model;
+    quint64 drive_size;
     quint64 capacity;
     QString dbus_drive_path;
 
@@ -111,6 +116,8 @@ class Udisks2Lister : public DeviceLister {
     QString uuid;
     quint64 free_space;
     QStringList mount_paths;
+    bool is_ipod;
+    QVariantList ipod_icons;
   };
 
   static PartitionData ReadPartitionData(const QDBusObjectPath &path);

@@ -31,7 +31,7 @@
 #include <QScopeGuard>
 
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "widgets/playingwidget.h"
 

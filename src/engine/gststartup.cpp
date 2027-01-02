@@ -33,8 +33,8 @@
 #include <QFile>
 
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/standardpaths.h"
+#include "settings/settings.h"
 #include "constants/backendsettings.h"
 #include "utilities/envutils.h"
 

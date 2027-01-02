@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -30,11 +30,11 @@
 #include <QList>
 #include <QVariant>
 #include <QString>
-#include <QSettings>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "constants/notificationssettings.h"
 
+class QGroupBox;
 class QCheckBox;
 class QComboBox;
 class QRadioButton;
@@ -72,7 +72,6 @@ class SettingsPage : public QWidget {
 
   static void ComboBoxLoadFromSettings(const Settings &s, QComboBox *combobox, const QString &setting, const QString &default_value);
   static void ComboBoxLoadFromSettings(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value);
-  static void ComboBoxLoadFromSettingsByIndex(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value);
 
  private:
   virtual void Save() = 0;
@@ -88,9 +87,10 @@ class SettingsPage : public QWidget {
   SettingsDialog *dialog_;
   QWidget *ui_widget_;
   bool changed_;
+  QList<QPair<QGroupBox*, bool>> groupboxes_;
   QList<QPair<QCheckBox*, Qt::CheckState>> checkboxes_;
   QList<QPair<QRadioButton*, bool>> radiobuttons_;
-  QList<QPair<QComboBox*, QString>> comboboxes_;
+  QList<QPair<QComboBox*, QPair<int, QString>>> comboboxes_;
   QList<QPair<QSpinBox*, int>> spinboxes_;
   QList<QPair<QDoubleSpinBox*, double>> double_spinboxes_;
   QList<QPair<QSlider*, int>> sliders_;

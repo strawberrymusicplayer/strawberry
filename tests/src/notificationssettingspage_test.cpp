@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,7 +27,10 @@
 #include <QString>
 #include <QVariant>
 #include <QList>
+#include <QCheckBox>
+#include <QRadioButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QComboBox>
 #include <QApplication>
 #include <QColor>
@@ -36,7 +39,7 @@
 #include <QWidget>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osdbase.h"
 #include "osd/osdpretty.h"
@@ -49,8 +52,16 @@ namespace {
 // An OSD without a system tray icon.
 class TestOSD : public OSDBase {
  public:
-  TestOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+  TestOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
   bool SupportsTrayPopups() const override { return false; }
+};
+
+// An OSD which supports all types.
+class AllTypesOSD : public OSDBase {
+ public:
+  AllTypesOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
+  bool SupportsNativeNotifications() const override { return true; }
+  bool SupportsTrayPopups() const override { return true; }
 };
 
 class NotificationsSettingsPageTest : public ::testing::Test {
@@ -86,7 +97,20 @@ class NotificationsSettingsPageTest : public ::testing::Test {
 
   }
 
+  static void SaveTypeAndDisableDuration(const OSDSettings::Type type, const bool disable_duration) {
+
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.setValue(OSDSettings::kType, static_cast<int>(type));
+    s.endGroup();
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kDisableDuration, disable_duration);
+    s.endGroup();
+
+  }
+
   TestOSD osd_;
+  AllTypesOSD all_types_osd_;
 };
 
 // Regression test: the opacity was truncated to a whole percent when the settings were loaded, so an opacity like 0.29, which is slightly below 29 percent as a floating point number, was saved one percent lower every time.
@@ -180,12 +204,66 @@ TEST_F(NotificationsSettingsPageTest, PreviewFollowsAlbumCoverColor) {
   for (QWidget *widget : widgets) {
     if (OSDPretty *popup = qobject_cast<OSDPretty*>(widget)) popups << popup;
   }
-  // The preview and the popup of the OSD itself.
-  ASSERT_EQ(2, popups.count());
+  // The preview and the popups of both OSDs.
+  ASSERT_EQ(3, popups.count());
   for (const QColor &color : {QColor(Qt::red), QColor()}) {
     osd_.SetAlbumCoverColor(color);
+    all_types_osd_.SetAlbumCoverColor(color);
     for (const OSDPretty *popup : std::as_const(popups)) EXPECT_EQ(color, popup->album_cover_color());
   }
+
+}
+
+// Regression test: the duration was disabled when the settings were loaded with "Disable duration" on, also with native and tray notifications, which use the duration.
+TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
+
+  const QList<OSDSettings::Type> types = QList<OSDSettings::Type>() << OSDSettings::Type::Native << OSDSettings::Type::TrayPopup;
+  for (const OSDSettings::Type type : types) {
+    SaveTypeAndDisableDuration(type, true);
+
+    NotificationsSettingsPage page(nullptr, &all_types_osd_);
+    page.Load();
+    QRadioButton *radiobutton = page.findChild<QRadioButton*>(type == OSDSettings::Type::Native ? u"notifications_native"_s : u"notifications_tray"_s);
+    QRadioButton *radiobutton_pretty = page.findChild<QRadioButton*>(u"notifications_pretty"_s);
+    QCheckBox *checkbox_disable_duration = page.findChild<QCheckBox*>(u"notifications_disable_duration"_s);
+    QSpinBox *spinbox_duration = page.findChild<QSpinBox*>(u"notifications_duration"_s);
+    ASSERT_NE(nullptr, radiobutton);
+    ASSERT_NE(nullptr, radiobutton_pretty);
+    ASSERT_NE(nullptr, checkbox_disable_duration);
+    ASSERT_NE(nullptr, spinbox_duration);
+    ASSERT_TRUE(radiobutton->isChecked());
+    EXPECT_TRUE(checkbox_disable_duration->isChecked());
+    EXPECT_FALSE(checkbox_disable_duration->isEnabled());
+    EXPECT_TRUE(spinbox_duration->isEnabled()) << static_cast<int>(type);
+
+    radiobutton_pretty->setChecked(true);
+    EXPECT_FALSE(spinbox_duration->isEnabled());
+    radiobutton->setChecked(true);
+    EXPECT_TRUE(spinbox_duration->isEnabled());
+  }
+
+}
+
+TEST_F(NotificationsSettingsPageTest, DisableDurationDisablesDurationWithPrettyOSD) {
+
+  SaveTypeAndDisableDuration(OSDSettings::Type::Pretty, true);
+
+  NotificationsSettingsPage page(nullptr, &all_types_osd_);
+  page.Load();
+  QRadioButton *radiobutton_pretty = page.findChild<QRadioButton*>(u"notifications_pretty"_s);
+  QCheckBox *checkbox_disable_duration = page.findChild<QCheckBox*>(u"notifications_disable_duration"_s);
+  QSpinBox *spinbox_duration = page.findChild<QSpinBox*>(u"notifications_duration"_s);
+  ASSERT_NE(nullptr, radiobutton_pretty);
+  ASSERT_NE(nullptr, checkbox_disable_duration);
+  ASSERT_NE(nullptr, spinbox_duration);
+  ASSERT_TRUE(radiobutton_pretty->isChecked());
+  EXPECT_TRUE(checkbox_disable_duration->isEnabled());
+  EXPECT_FALSE(spinbox_duration->isEnabled());
+
+  checkbox_disable_duration->setChecked(false);
+  EXPECT_TRUE(spinbox_duration->isEnabled());
+  checkbox_disable_duration->setChecked(true);
+  EXPECT_FALSE(spinbox_duration->isEnabled());
 
 }
 

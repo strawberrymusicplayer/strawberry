@@ -1500,17 +1500,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
 </context>
 <context>
-    <name>Console</name>
-    <message>
-        <source>Console</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Run</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>ContextSettingsPage</name>
     <message>
         <source>Context</source>
@@ -2340,7 +2329,7 @@ If there are no matches then it will use the largest image in the directory.</so
 <context>
     <name>DiscordRichPresence</name>
     <message>
-        <source>on </source>
+        <source>on %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2872,7 +2861,7 @@ If there are no matches then it will use the largest image in the directory.</so
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+        <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -3711,7 +3700,7 @@ Do you want to continue?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>C&amp;onsole</source>
+        <source>SQL C&amp;onsole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6447,6 +6436,17 @@ Are you sure you want to continue?</source>
     </message>
 </context>
 <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+        <source>Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Queue</name>
     <message numerus="yes">
         <source>%n track(s)</source>
@@ -6467,15 +6467,7 @@ Are you sure you want to continue?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Ctrl+Up</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Move up</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Ctrl+Down</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7614,6 +7606,17 @@ Are you sure you want to continue?</source>
     </message>
 </context>
 <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+        <source>Console</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>StreamingCollectionView</name>
     <message>
         <source>The streaming collection is empty!</source>
@@ -7912,13 +7915,9 @@ Are you sure you want to continue?</source>
     </message>
 </context>
 <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-        <source>Pause</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Play</source>
+        <source>Now Playing</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

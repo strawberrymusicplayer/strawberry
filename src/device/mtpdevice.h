@@ -24,9 +24,13 @@
 
 #include "config.h"
 
+#include <optional>
+
+#include <QtGlobal>
 #include <QObject>
 #include <QMutex>
 #include <QList>
+#include <QMultiHash>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -90,6 +94,8 @@ class MtpDevice : public ConnectedDevice {
 
  private:
   bool Start();
+  QString UniqueFilename(const Song &song) const;
+  std::optional<quint64> ReadFreeSpace();
   bool GetSupportedFiletypes(QList<Song::FileType> &filetypes, LIBMTP_mtpdevice_struct *device);
   int GetFreeSpace(LIBMTP_mtpdevice_struct *device);
   int GetCapacity(LIBMTP_mtpdevice_struct *device);
@@ -107,6 +113,7 @@ class MtpDevice : public ConnectedDevice {
   bool db_busy_locked_;
   SongList songs_to_add_;
   SongList songs_to_remove_;
+  QMultiHash<QString, Song> songs_by_filename_;
 
   ScopedPtr<MtpConnection> connection_;
 };

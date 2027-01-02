@@ -44,12 +44,11 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QBoxLayout>
-#include <QSettings>
 #include <QTimer>
 #include <QCoreApplication>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "equalizer.h"
 #include "equalizerslider.h"
 #include "ui_equalizer.h"

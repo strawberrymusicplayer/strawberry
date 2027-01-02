@@ -36,6 +36,12 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+// Replaces the commas of a unique ID in the database, where the unique IDs of a device are separated by commas, since the vendor, model and serial number in it can have commas.
+// It's a control character which isn't in any unique ID, IDs can already have percent-encoded commas and backslashes.
+constexpr QChar kUniqueIdComma = QChar(0x1F);
+}  // namespace
+
 void DeviceInfo::InitFromDb(const DeviceDatabaseBackend::Device &device) {
 
   database_id_ = device.id_;
@@ -48,7 +54,7 @@ void DeviceInfo::InitFromDb(const DeviceDatabaseBackend::Device &device) {
 
   InitIcon();
 
-  const QStringList unique_ids = device.unique_id_.split(u',');
+  const QStringList unique_ids = SplitUniqueIds(device.unique_id_);
   for (const QString &id : unique_ids) {
     backends_ << Backend(nullptr, id);
   }
@@ -71,10 +77,21 @@ DeviceDatabaseBackend::Device DeviceInfo::SaveToDb() const {
   for (const Backend &backend : backends_) {
     unique_ids << backend.unique_id_;
   }
-  device.unique_id_ = unique_ids.join(u',');
+  device.unique_id_ = JoinUniqueIds(unique_ids);
 
   return device;
 
+}
+
+QString DeviceInfo::JoinUniqueIds(const QStringList &unique_ids) {
+
+  QStringList encoded_unique_ids = unique_ids;
+  return encoded_unique_ids.replaceInStrings(u","_s, QString(kUniqueIdComma)).join(u',');
+
+}
+
+QStringList DeviceInfo::SplitUniqueIds(const QString &joined_unique_ids) {
+  return joined_unique_ids.split(u',').replaceInStrings(QString(kUniqueIdComma), u","_s);
 }
 
 // Gets the best backend available (the one with the highest priority)

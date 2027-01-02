@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,7 +24,7 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "htmllyricsprovider.h"
 #include "lyricssearchrequest.h"
 
@@ -40,7 +40,7 @@ class SongLyricsComLyricsProvider : public HtmlLyricsProvider {
   bool UseFakeUserAgent() const override { return false; }
 
  private:
-  static QString StringFixup(QString text);
+  static QString StringFixup(const QString &text);
 };
 
 #endif  // SONGLYRICSCOMLYRICSPROVIDER_H

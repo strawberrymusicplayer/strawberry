@@ -33,8 +33,8 @@
 #include <QComboBox>
 #include <QCheckBox>
 
-#include "core/settings.h"
 #include "core/song.h"
+#include "settings/settings.h"
 #include "transcoder/transcoder.h"
 #include "transcoder/transcoderoptionsopus.h"
 

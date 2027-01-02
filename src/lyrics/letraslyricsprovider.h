@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,7 +24,7 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "htmllyricsprovider.h"
 #include "lyricssearchrequest.h"
 
@@ -38,19 +38,15 @@ class LetrasLyricsProvider : public HtmlLyricsProvider {
 
   static QString PageTrackName(const QString &content);
 
-  static bool TitleMatches(const QString &requested_title, const QString &page_title);
-
  protected:
   QUrl Url(const LyricsSearchRequest &request) override;
+  QString AlternativeArtist(const QString &artist) const override;
 
   bool UseFakeUserAgent() const override { return true; }
 
  protected Q_SLOTS:
   void StartSearch(const int id, const LyricsSearchRequest &request) override;
   void HandleLyricsReply(QNetworkReply *reply, const int id, const LyricsSearchRequest &request) override;
-
- private:
-  static QString StringFixup(const QString &text);
 };
 
 #endif  // LETRASLYRICSPROVIDER_H

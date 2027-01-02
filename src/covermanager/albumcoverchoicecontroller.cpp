@@ -62,7 +62,6 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QMenu>
-#include <QSettings>
 #include <QtEvents>
 
 #include "constants/filefilterconstants.h"
@@ -77,7 +76,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "streaming/streamingservices.h"

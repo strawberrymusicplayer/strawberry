@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,7 +22,6 @@
 #include "config.h"
 
 #include <QVariant>
-#include <QSettings>
 #include <QNetworkProxy>
 #include <QComboBox>
 #include <QGroupBox>
@@ -30,9 +29,9 @@
 #include <QRadioButton>
 #include <QSpinBox>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "core/iconloader.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 #include "networkproxysettingspage.h"
 #include "settings/settingspage.h"
 #include "constants/networkproxysettings.h"
@@ -54,6 +53,7 @@ NetworkProxySettingsPage::NetworkProxySettingsPage(SettingsDialog *dialog, QWidg
 
 NetworkProxySettingsPage::~NetworkProxySettingsPage() { delete ui_; }
 
+// Port 0 is not a valid port, but it was saved by previous versions when no port was set, so the default port is shown instead, and saved the next time.
 void NetworkProxySettingsPage::Load() {
 
   Settings s;
@@ -74,7 +74,8 @@ void NetworkProxySettingsPage::Load() {
 
   ui_->proxy_type->setCurrentIndex(s.value(kType, kDefaultType).toInt() == QNetworkProxy::HttpProxy ? 0 : 1);
   ui_->proxy_hostname->setText(s.value(kHostname).toString());
-  ui_->proxy_port->setValue(s.value(kPort).toInt());
+  const int port = s.value(kPort).toInt();
+  ui_->proxy_port->setValue(port > 0 ? port : static_cast<int>(kDefaultPort));
   ui_->proxy_auth->setChecked(s.value(kUseAuthentication, kDefaultUseAuthentication).toBool());
   ui_->proxy_username->setText(s.value(kUsername).toString());
   ui_->proxy_password->setText(s.value(kPassword).toString());
@@ -84,7 +85,7 @@ void NetworkProxySettingsPage::Load() {
 
   Init(ui_->layout_networkproxysettingspage->parentWidget());
 
-  if (!Settings().childGroups().contains(QLatin1String(kSettingsGroup))) set_changed();
+  if (port <= 0 || !Settings().childGroups().contains(QLatin1String(kSettingsGroup))) set_changed();
 
 }
 

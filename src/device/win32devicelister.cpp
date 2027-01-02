@@ -213,7 +213,8 @@ Win32DeviceLister::DeviceData::DeviceData()
       removable_drive(false),
       capacity(0),
       free_space(0),
-      free_space_updates(0) {}
+      free_space_updates(0),
+      is_ipod(false) {}
 
 bool Win32DeviceLister::DeviceData::IsSameDevice(const DeviceData &other) const {
 
@@ -223,7 +224,8 @@ bool Win32DeviceLister::DeviceData::IsSameDevice(const DeviceData &other) const 
          label == other.label &&
          filesystem == other.filesystem &&
          volume_serial == other.volume_serial &&
-         capacity == other.capacity;
+         capacity == other.capacity &&
+         is_ipod == other.is_ipod;
 
 }
 
@@ -542,6 +544,8 @@ Win32DeviceLister::ReadResult Win32DeviceLister::ReadDeviceData(const QChar driv
   device_data.removable_drive = drive_type == DRIVE_REMOVABLE;
   device_data.capacity = Utilities::FileSystemCapacity(root_path);
   device_data.free_space = Utilities::FileSystemFreeSpace(root_path);
+  device_data.is_ipod = IsIpod(device_data.root_path);
+  device_data.ipod_icons = GuessIconForPath(device_data.root_path);
 
   // The volume GUID stays the same for a volume when it's reconnected, also when the drive letter changes.
   const qsizetype guid_start = device_data.volume_name.indexOf(u'{');
@@ -573,7 +577,7 @@ QVariantList Win32DeviceLister::DeviceIcons(const QString &id) {
     device_data = device_data_.value(id);
   }
 
-  return QVariantList() << GuessIconForPath(device_data.root_path) << GuessIconForModel(device_data.vendor, device_data.product) << (device_data.removable_drive ? u"device-usb-flash"_s : u"device-usb-drive"_s);
+  return QVariantList() << device_data.ipod_icons << GuessIconForModel(device_data.vendor, device_data.product) << (device_data.removable_drive ? u"device-usb-flash"_s : u"device-usb-drive"_s);
 
 }
 
@@ -643,7 +647,8 @@ QList<QUrl> Win32DeviceLister::MakeDeviceUrls(const QString &id) {
   QReadLocker locker(&device_data_lock_);
   if (!device_data_.contains(id)) return QList<QUrl>();
 
-  return QList<QUrl>() << MakeUrlFromLocalPath(device_data_.value(id).root_path);
+  const DeviceData device_data = device_data_.value(id);
+  return QList<QUrl>() << MakeUrlFromLocalPath(device_data.root_path, device_data.is_ipod);
 
 }
 
@@ -676,13 +681,13 @@ void Win32DeviceLister::UpdateDeviceFreeSpace(const QString &id) {
 
 }
 
-void Win32DeviceLister::UnmountDevice(const QString &id) {
+bool Win32DeviceLister::UnmountDevice(const QString &id) {
 
   QString volume_name;
   QString root_path;
   {
     QReadLocker locker(&device_data_lock_);
-    if (!device_data_.contains(id)) return;
+    if (!device_data_.contains(id)) return false;
     const DeviceData &device_data = device_data_.value(id);
     volume_name = device_data.volume_name;
     root_path = device_data.root_path;
@@ -693,6 +698,11 @@ void Win32DeviceLister::UnmountDevice(const QString &id) {
     ScheduleRescan();
     Rescan();
   }
+  else {
+    Q_EMIT DeviceUnmountFailed(id, QString());
+  }
+
+  return false;
 
 }
 

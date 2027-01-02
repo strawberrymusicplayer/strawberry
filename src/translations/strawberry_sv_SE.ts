@@ -1469,17 +1469,6 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Kör</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>på </translation>
+      <source>on %1</source>
+      <translation>på %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
       <translation>Använd KGlobalAccel-kortkommandon när de är tillgängliga</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>X11-genvägar rekommenderas inte och kan göra att tangentbordet slutar svara. Genvägar bör vanligtvis användas via MPRIS2/KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
       <translation>&amp;Omslagshanterare</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-k&amp;onsol</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausa</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Spela</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Are you sure you want to continue?</source>
       <translation>Flytta nedåt</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Upp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Flytta uppåt</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Ner</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Kör</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Pausa</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Spela</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,9 +24,10 @@
 #include <QString>
 #include <QStringList>
 
-#include "core/settings.h"
 #include "core/song.h"
-#include "core/settingsmigration.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
+#include "constants/acoustidsettings.h"
 #include "constants/albumcoverexportsettings.h"
 #include "constants/appearancesettings.h"
 #include "constants/backendsettings.h"
@@ -80,7 +81,6 @@ const SettingsKey kKeysReadByCode[] = {
   {ContextSettings::kSettingsGroup, ContextSettings::kTechnicalData},
   {ContextSettings::kSettingsGroup, ContextSettings::kSongLyrics},
   {ContextSettings::kSettingsGroup, ContextSettings::kSyncedLyrics},
-  {ContextSettings::kSettingsGroup, ContextSettings::kSearchCover},
   {ContextSettings::kSettingsGroup, ContextSettings::kSearchLyrics},
   {OSDSettings::kSettingsGroup, OSDSettings::kType},
   {OSDSettings::kSettingsGroup, OSDSettings::kTimeout},
@@ -144,6 +144,8 @@ const SettingsKey kKeysReadByCode[] = {
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kDownloadAlbumCovers},
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kServerSideScrobbling},
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kAuthMethod},
+  {AcoustidSettings::kSettingsGroup, AcoustidSettings::kUseCustomAppApiKey},
+  {AcoustidSettings::kSettingsGroup, AcoustidSettings::kAppApiKey},
 };
 
 QString Key(const char *group, const char *key) {
@@ -226,7 +228,7 @@ TEST_F(SettingsMigrationTest, LeavesOtherKeysAlone) {
 
 TEST_F(SettingsMigrationTest, RemovesObsoleteKeys) {
 
-  const QStringList removed_keys = QStringList() << u"Backend/Engine"_s << u"Backend/engine"_s << u"Qobuz/username"_s << u"Qobuz/password"_s << u"Tidal/oauth"_s << u"Tidal/api_token"_s << u"Tidal/username"_s << u"Tidal/password"_s;
+  const QStringList removed_keys = QStringList() << u"Backend/Engine"_s << u"Backend/engine"_s << u"Qobuz/username"_s << u"Qobuz/password"_s << u"Tidal/oauth"_s << u"Tidal/api_token"_s << u"Tidal/username"_s << u"Tidal/password"_s << u"Context/SearchCoverEnable"_s << u"Context/search_cover_enable"_s;
   {
     Settings s;
     for (const QString &key : removed_keys) s.setValue(key, u"value"_s);

@@ -108,7 +108,7 @@ class PlexService : public StreamingService {
   void Deauthenticate();
   void GetServers();
   void SendPing();
-  void SendPingWithSettings(const QUrl &url, const QString &token);
+  void SendPingWithSettings(const QUrl &url, const QString &token, const bool verify_certificate);
   void GetSongs() override;
   void DeleteSongs();
   void ResetSongsRequest() override;

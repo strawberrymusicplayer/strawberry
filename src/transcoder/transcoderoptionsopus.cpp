@@ -26,13 +26,12 @@
 #include <QSpinBox>
 #include <QComboBox>
 #include <QCheckBox>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsopus.h"
 #include "ui_transcoderoptionsopus.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/opusenc";

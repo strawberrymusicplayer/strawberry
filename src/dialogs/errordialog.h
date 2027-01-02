@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2017-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2017-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,7 +28,6 @@
 #include <QDialog>
 #include <QWidget>
 #include <QString>
-#include <QStringList>
 
 class Ui_ErrorDialog;
 
@@ -45,11 +44,7 @@ class ErrorDialog : public QDialog {
   void done(const int r) override;
 
  private:
-  void UpdateContent();
-
   Ui_ErrorDialog *ui_;
-
-  QStringList current_messages_;
 };
 
 #endif  // ERRORDIALOG_H

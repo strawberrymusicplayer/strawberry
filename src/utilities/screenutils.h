@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@ class QWidget;
 namespace Utilities {
 
 void CenterWidgetOnScreen(QScreen *screen, QWidget *widget);
+void ShowAndActivateWindow(QWidget *widget);
 
 }  //  namespace Utilities
 

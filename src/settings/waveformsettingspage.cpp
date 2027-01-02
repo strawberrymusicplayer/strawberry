@@ -26,7 +26,7 @@
 #include <QPalette>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings.h"
 
 #include "settingsdialog.h"
 #include "settingspage.h"

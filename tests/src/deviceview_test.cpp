@@ -20,28 +20,37 @@
 #include "gtest_include.h"
 
 #include <QAbstractItemView>
+#include <QCoreApplication>
+#include <QFont>
+#include <QFontInfo>
+#include <QImage>
 #include <QItemSelectionModel>
 #include <QMimeData>
 #include <QModelIndex>
+#include <QPainter>
+#include <QRect>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QString>
 #include <QStringList>
+#include <QStyleOptionViewItem>
 #include <QTest>
+#include <QTranslator>
 #include <QTreeView>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "includes/scoped_ptr.h"
 #include "core/memorydatabase.h"
-#include "core/mergedproxymodel.h"
+#include "models/mergedproxymodel.h"
 #include "core/musicstorage.h"
 #include "core/song.h"
 #include "core/songmimedata.h"
-#include "core/treesortfilterproxymodel.h"
+#include "models/treesortfilterproxymodel.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionmodel.h"
+#include "device/devicemanager.h"
 #include "device/deviceview.h"
 
 using std::make_shared;
@@ -61,6 +70,19 @@ class TestStorage : public MusicStorage {
     Q_UNUSED(job)
     return true;
   }
+};
+
+// Saves the texts which the device delegate translates, with the count.
+class RecordingTranslator : public QTranslator {
+ public:
+  bool isEmpty() const override { return false; }
+  QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+    Q_UNUSED(disambiguation)
+    if (QLatin1String(context) == "DeviceItemDelegate"_L1) texts << QLatin1String(source_text) + u' ' + QString::number(n);
+    return QString();
+  }
+
+  mutable QStringList texts;
 };
 
 Song MakeSong(const QString &title) {
@@ -183,6 +205,62 @@ TEST(DeviceViewTest, SongsWithoutStorageAreIgnored) {
   DeviceView::AddStorageSongs(list, SharedPtr<MusicStorage>(), SongList() << MakeSong(u"First"_s));
 
   EXPECT_TRUE(list.isEmpty());
+
+}
+
+// Regression test: the plural was made by adding an "s" to the translation.
+TEST(DeviceViewTest, SongCountIsTranslatedWithPluralForm) {
+
+  QStandardItemModel model;
+  QStandardItem *item = new QStandardItem(u"Device"_s);
+  item->setData(static_cast<int>(DeviceManager::State::Connected), DeviceManager::Role_State);
+  item->setData(5, DeviceManager::Role_SongCount);
+  model.appendRow(item);
+
+  QTreeView view;
+  DeviceItemDelegate delegate(nullptr);
+  QStyleOptionViewItem option;
+  option.initFrom(&view);
+  option.widget = &view;
+  option.rect = QRect(0, 0, 200, 50);
+  QImage image(200, 50, QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::white);
+
+  RecordingTranslator translator;
+  QCoreApplication::installTranslator(&translator);
+  {
+    QPainter painter(&image);
+    delegate.paint(&painter, option, model.index(0, 0));
+  }
+  QCoreApplication::removeTranslator(&translator);
+
+  EXPECT_EQ(QStringList() << u"%n song(s) 5"_s, translator.texts);
+
+}
+
+// Regression test: the status line had the same size as the name when the size of the font was set in pixels, like from a stylesheet.
+TEST(DeviceViewTest, StatusFontIsSmallerThanNameFont) {
+
+  QFont point_font;
+  point_font.setPointSizeF(10.0);
+  QFont pixel_font;
+  pixel_font.setPixelSize(20);
+
+  for (const QFont &font : {point_font, pixel_font}) {
+    const QFont status_font = DeviceItemDelegate::StatusFont(font);
+    EXPECT_GT(status_font.pointSizeF(), 0.0);
+    // The size of the font which is used is unknown when there are no fonts, like on Windows in CI.
+    if (QFontInfo(font).pixelSize() > 0) {
+      EXPECT_LT(QFontInfo(status_font).pixelSize(), QFontInfo(font).pixelSize());
+    }
+  }
+
+  EXPECT_LT(DeviceItemDelegate::StatusFont(point_font).pointSizeF(), point_font.pointSizeF());
+
+  // The size is always valid.
+  QFont small_font;
+  small_font.setPointSizeF(1.0);
+  EXPECT_GT(DeviceItemDelegate::StatusFont(small_font).pointSizeF(), 0.0);
 
 }
 

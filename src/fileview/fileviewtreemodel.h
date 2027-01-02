@@ -27,7 +27,7 @@
 #include <QStringList>
 #include <QIcon>
 
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "fileviewtreeitem.h"
 
 class QFileIconProvider;

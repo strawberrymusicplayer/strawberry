@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -59,7 +59,7 @@
 #include "core/logging.h"
 #include "core/standardpaths.h"
 #include "core/iconloader.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "utilities/strutils.h"
 #include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
@@ -68,7 +68,6 @@
 
 #include "song.h"
 #include "sqlquery.h"
-#include "sqlrow.h"
 #ifdef HAVE_MPRIS2
 #  include "mpris2/mpris2_helpers.h"
 #endif
@@ -1793,12 +1792,6 @@ void Song::InitFromQuery(const SqlQuery &query, const bool reliable_metadata, co
 
 }
 
-void Song::InitFromQuery(const SqlRow &row, const bool reliable_metadata, const int col) {
-
-  InitFromQuery(row.record(), reliable_metadata, col);
-
-}
-
 void Song::InitFromFilePartial(const QString &filename, const QFileInfo &fileinfo) {
 
   set_url(QUrl::fromLocalFile(filename));
@@ -2190,8 +2183,9 @@ void Song::ToXesam(QVariantMap &map) const {
   using MPRIS2_Helpers::AddMetadata;
   using MPRIS2_Helpers::AddMetadataAsList;
   using MPRIS2_Helpers::AsMPRISDateTimeType;
+  using MPRIS2_Helpers::YearAsMPRISDateTimeType;
 
-  AddMetadata(u"xesam:url"_s, display_url().toString(), map);
+  AddMetadata(u"xesam:url"_s, display_url().toString(QUrl::FullyEncoded), map);
   AddMetadata(u"xesam:title"_s, PrettyTitle(), map);
   AddMetadataAsList(u"xesam:artist"_s, artist(), map);
   AddMetadata(u"xesam:album"_s, album(), map);
@@ -2201,7 +2195,7 @@ void Song::ToXesam(QVariantMap &map) const {
   AddMetadataAsList(u"xesam:genre"_s, genre(), map);
   AddMetadata(u"xesam:discNumber"_s, disc(), map);
   AddMetadataAsList(u"xesam:comment"_s, comment(), map);
-  AddMetadata(u"xesam:contentCreated"_s, AsMPRISDateTimeType(ctime()), map);
+  AddMetadata(u"xesam:contentCreated"_s, YearAsMPRISDateTimeType(year()), map);
   AddMetadata(u"xesam:lastUsed"_s, AsMPRISDateTimeType(lastplayed()), map);
   AddMetadataAsList(u"xesam:composer"_s, composer(), map);
   AddMetadata(u"xesam:useCount"_s, static_cast<int>(playcount()), map);

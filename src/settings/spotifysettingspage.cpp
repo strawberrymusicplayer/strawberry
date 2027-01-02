@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2022-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2022-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,7 +26,6 @@
 #include <QVariant>
 #include <QByteArray>
 #include <QString>
-#include <QSettings>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
@@ -38,11 +37,11 @@
 #include <QVersionNumber>
 
 #include "includes/shared_ptr.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "spotifysettingspage.h"
 #include "ui_spotifysettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "spotify/spotifyservice.h"
 #include "widgets/loginstatewidget.h"
 #include "constants/spotifysettings.h"
@@ -69,7 +68,7 @@ SpotifySettingsPage::SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr
   QObject::connect(ui_->button_login, &QPushButton::clicked, this, &SpotifySettingsPage::LoginClicked);
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &SpotifySettingsPage::LogoutClicked);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
   ui_->bitrate->addItem(u"96 kbit/s"_s, static_cast<int>(Bitrate::Bitrate96));
   ui_->bitrate->addItem(u"160 kbit/s"_s, static_cast<int>(Bitrate::Bitrate160));
@@ -203,14 +202,23 @@ void SpotifySettingsPage::Save() {
 
 }
 
+// The API credentials shown are saved and loaded into the service first, so the login uses them instead of the ones which were last saved.
 void SpotifySettingsPage::LoginClicked() {
 
   const SharedPtr<SpotifyService> spotify_service = service<SpotifyService>();
   if (!spotify_service) return;
 
-  spotify_service->Authenticate();
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  s.setValue(kUseCustomApiCredentials, ui_->checkbox_use_custom_api_credentials->isChecked());
+  s.setValue(kClientId, ui_->client_id->text());
+  s.setValue(kClientSecret, ui_->client_secret->text());
+  s.endGroup();
+  spotify_service->ReloadSettings();
+  UpdateLoginState();
 
   ui_->button_login->setEnabled(false);
+  spotify_service->Authenticate();
 
 }
 

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,13 +41,12 @@
 #include <QLabel>
 #include <QRadioButton>
 #include <QSpinBox>
-#include <QSettings>
 #include <QMessageBox>
 
 #include "constants/filesystemconstants.h"
 #include "core/iconloader.h"
 #include "core/standardpaths.h"
-#include "core/settings.h"
+#include "settings.h"
 #include "utilities/strutils.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"
@@ -138,7 +137,7 @@ void CollectionSettingsPage::Load() {
     QObject::connect(ui_->list->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &CollectionSettingsPage::CurrentRowChanged);
   }
 
-  ui_->list->model()->removeRows(0, ui_->list->model()->rowCount());
+  collectionsettings_directory_model_->RemoveAllDirectories();
   const QStringList paths = collection_directory_model_->paths();
   for (const QString &path : paths) {
     collectionsettings_directory_model_->AddDirectory(path);

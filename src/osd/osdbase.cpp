@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,30 +27,24 @@
 #include <QString>
 #include <QStringList>
 #include <QImage>
-#include <QSettings>
 
 #include "osdbase.h"
 #include "osdpretty.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
-#ifdef Q_OS_MACOS
-#  include "systemtrayicon/macsystemtrayicon.h"
-#else
-#  include "systemtrayicon/qtsystemtrayicon.h"
-#endif
+#include "settings/settings.h"
+#include "systemtrayicon/systemtrayiconinterface.h"
 #include "utilities/strutils.h"
 #include "constants/notificationssettings.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
+OSDBase::OSDBase(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent)
     : QObject(parent),
       tray_icon_(tray_icon),
       pretty_popup_(new OSDPretty(OSDPretty::Mode::Popup)),
       timeout_msec_(OSDSettings::kDefaultTimeout),
-      configured_type_(OSDSettings::kDefaultType),
       type_(OSDSettings::kDefaultType),
       show_on_volume_change_(OSDSettings::kDefaultShowOnVolumeChange),
       show_art_(OSDSettings::kDefaultShowArt),
@@ -71,7 +65,7 @@ void OSDBase::ReloadSettings() {
 
   Settings s;
   s.beginGroup(OSDSettings::kSettingsGroup);
-  configured_type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
+  type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
   timeout_msec_ = s.value(OSDSettings::kTimeout, OSDSettings::kDefaultTimeout).toInt();
   show_on_volume_change_ = s.value(OSDSettings::kShowOnVolumeChange, OSDSettings::kDefaultShowOnVolumeChange).toBool();
   show_art_ = s.value(OSDSettings::kShowArt, OSDSettings::kDefaultShowArt).toBool();
@@ -84,14 +78,8 @@ void OSDBase::ReloadSettings() {
   custom_text2_ = s.value(OSDSettings::kCustomText2).toString();
   s.endGroup();
 
-  UpdateType();
-
   ReloadPrettyOSDSettings();
 
-}
-
-void OSDBase::UpdateType() {
-  type_ = IsTypeSupported(configured_type_) ? configured_type_ : GetSupportedType();
 }
 
 OSDSettings::Type OSDBase::GetSupportedType() const {
@@ -149,11 +137,12 @@ void OSDBase::ReshowCurrentSong() {
   // The pretty OSD is shown for this message also when notifications are disabled.
   // The flag is only used for this message, it's not used by the other types of notifications, so it would otherwise still be set for a later message.
   force_show_next_ = true;
-  ShowPlaying(last_song_, last_image_uri_, last_image_);
+  ShowPlaying(song_playing_, last_image_uri_, last_image_);
   force_show_next_ = false;
 
 }
 
+// The playing song is shown instead of the song the cover was loaded for, since it can have been edited while the cover was loaded.
 void OSDBase::AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image) {
 
   if (song != song_playing_) return;
@@ -166,10 +155,10 @@ void OSDBase::AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QI
   last_image_uri_ = cover_url;
 
   if (radio_stream_metadata_change && !show_on_stream_title_change_) {
-    if (tray_icon_) tray_icon_->SetNowPlaying(song, cover_url);
+    if (tray_icon_) tray_icon_->SetNowPlaying(song_playing_, cover_url);
   }
   else {
-    ShowPlaying(song, cover_url, image);
+    ShowPlaying(song_playing_, cover_url, image);
   }
 
 }
@@ -213,15 +202,32 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
 
 }
 
+// The cover is loaded after the song changed, until then the cover of another song must not be shown with this song.
 void OSDBase::SongChanged(const Song &song) {
+
   playing_ = true;
   song_playing_ = song;
+
+  if (song != last_song_) {
+    last_image_ = QImage();
+    last_image_uri_.clear();
+  }
+
+}
+
+// Only keeps the new metadata for the next notification, like an edited track number, it's not shown for a small change.
+void OSDBase::SongMetadataChanged(const Song &song) {
+
+  if (song != song_playing_) return;
+
+  song_playing_ = song;
+
 }
 
 void OSDBase::Paused() {
 
   if (show_on_pause_) {
-    const QString summary = SongSummary(last_song_);
+    const QString summary = SongSummary(song_playing_);
     const QString message = EscapeMessage(tr("Paused"));
     if (show_art_ && !last_image_.isNull()) {
       ShowMessage(summary, message, QString(), last_image_);
@@ -236,11 +242,12 @@ void OSDBase::Paused() {
 void OSDBase::Resumed() {
 
   if (show_on_resume_) {
-    ShowPlaying(last_song_, last_image_uri_, last_image_);
+    ShowPlaying(song_playing_, last_image_uri_, last_image_);
   }
 
 }
 
+// The song is also cleared when the notification is not shown, otherwise the same radio stream is taken for a title change when it's started again.
 void OSDBase::Stopped() {
 
   // The flag is also cleared when playback was already stopped, like after an error, otherwise it would hide the notification when playback is stopped the next time.
@@ -249,24 +256,25 @@ void OSDBase::Stopped() {
 
   if (!playing_) return;
 
+  const Song song = song_playing_;
+  const QImage image = last_image_;
   playing_ = false;
   song_playing_ = Song();
+  last_song_ = Song();
+  last_image_ = QImage();
+  last_image_uri_.clear();
 
   if (tray_icon_) tray_icon_->ClearNowPlaying();
   if (ignore_stopped) return;
 
-  const QString summary = SongSummary(last_song_);
+  const QString summary = SongSummary(song);
   const QString message = EscapeMessage(tr("Stopped"));
-  if (show_art_ && !last_image_.isNull()) {
-    ShowMessage(summary, message, QString(), last_image_);
+  if (show_art_ && !image.isNull()) {
+    ShowMessage(summary, message, QString(), image);
   }
   else {
     ShowMessage(summary, message);
   }
-
-  last_song_ = Song();
-  last_image_ = QImage();
-  last_image_uri_.clear();
 
 }
 
@@ -434,6 +442,7 @@ void OSDBase::ShowPreview(const OSDSettings::Type type, const QString &line1, co
 }
 
 // Returns the type of notification the next message is shown with, which is used to escape the message for it.
+// What is supported can change while running, like when the system tray or the notification server is started later, so it's checked for each message.
 OSDSettings::Type OSDBase::ShownType() const {
 
   // The pretty OSD is shown in toggle mode, which is only set when it's supported.
@@ -446,7 +455,7 @@ OSDSettings::Type OSDBase::ShownType() const {
     return SupportsOSDPretty() ? OSDSettings::Type::Pretty : GetSupportedType();
   }
 
-  return type_;
+  return IsTypeSupported(type_) ? type_ : GetSupportedType();
 
 }
 
@@ -507,8 +516,9 @@ bool OSDBase::SupportsNativeNotifications() const {
 
 }
 
+// The system tray only shows messages for a visible icon.
 bool OSDBase::SupportsTrayPopups() const {
-  return tray_icon_->IsSystemTrayAvailable();
+  return tray_icon_ && tray_icon_->isVisible() && tray_icon_->IsSystemTrayAvailable();
 }
 
 bool OSDBase::SupportsOSDPretty() const {

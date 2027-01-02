@@ -33,7 +33,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "qobuzapicredentialfetcher.h"
 
 using namespace Qt::Literals::StringLiterals;

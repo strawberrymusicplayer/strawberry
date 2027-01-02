@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,8 +28,8 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
-#include "utilities/strutils.h"
+#include "network/networkaccessmanager.h"
+#include "utilities/htmlutils.h"
 #include "lyricssearchrequest.h"
 #include "lyricssearchresult.h"
 #include "jsonlyricsprovider.h"
@@ -47,6 +47,7 @@ void OVHLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &req
 
   const QUrl url(QLatin1String(kUrlSearch) + QString::fromLatin1(QUrl::toPercentEncoding(request.artist)) + '/'_L1 + QString::fromLatin1(QUrl::toPercentEncoding(request.title)));
   QNetworkReply *reply = CreateGetRequest(url);
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleSearchReply(reply, id, request); });
 
 }

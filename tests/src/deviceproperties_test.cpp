@@ -30,13 +30,16 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QListWidget>
 #include <QRadioButton>
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
+#include <QTranslator>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -85,7 +88,7 @@ class TestLister : public DeviceLister {
   }
   QVariantMap DeviceHardwareInfo(const QString &id) override {
     Q_UNUSED(id)
-    return QVariantMap();
+    return hardware_info;
   }
   QString MakeFriendlyName(const QString &id) override {
     Q_UNUSED(id)
@@ -97,8 +100,21 @@ class TestLister : public DeviceLister {
   }
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
 
+  QVariantMap hardware_info;
+
  protected:
   bool Init() override { return true; }
+};
+
+// Translates a label of the lister, the test lister has the class name of the base class.
+class TestTranslator : public QTranslator {
+ public:
+  bool isEmpty() const override { return false; }
+  QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+    Q_UNUSED(disambiguation)
+    Q_UNUSED(n)
+    return QLatin1String(context) == "DeviceLister"_L1 && QLatin1String(source_text) == "Serial number"_L1 ? u"Seriennummer"_s : QString();
+  }
 };
 
 class TestDevice : public ConnectedDevice {
@@ -201,6 +217,7 @@ class DevicePropertiesTest : public ::testing::Test {
 
   QRadioButton *RadioButton(const QString &name) const { return dialog_->findChild<QRadioButton*>(name); }
   QComboBox *FormatComboBox() const { return dialog_->findChild<QComboBox*>(u"transcode_format"_s); }
+  QListWidget *IconList() const { return dialog_->findChild<QListWidget*>(u"icon"_s); }
   QStackedWidget *FormatsStack() const { return dialog_->findChild<QStackedWidget*>(u"formats_stack"_s); }
 
   bool FormatsLoaded() const { return FormatsStack()->currentWidget()->objectName() == u"formats_page"_s; }
@@ -347,6 +364,66 @@ TEST_F(DevicePropertiesTest, FormatIsKeptWhenFormatsAreNotLoaded) {
   ASSERT_EQ(u"formats_page_not_connected"_s, FormatsStack()->currentWidget()->objectName());
   dialog_->accept();
   EXPECT_EQ(static_cast<int>(Song::FileType::FLAC), index_.data(DeviceManager::Role_TranscodeFormat).toInt());
+
+}
+
+// Regression test: an icon which isn't in the list, like one from the system theme, was replaced with the default icon, or with the icon of the device shown before.
+TEST_F(DevicePropertiesTest, IconWhichIsNotInListIsKept) {
+
+  DeviceInfo *info = device_manager_->GetDevice(index_);
+
+  info->LoadIcon(QVariantList() << u"device-phone"_s, QString());
+  dialog_->ShowDevice(index_);
+  ASSERT_TRUE(IconList()->currentItem());
+  EXPECT_EQ(u"device-phone"_s, IconList()->currentItem()->data(Qt::UserRole).toString());
+  const int icon_count = IconList()->count();
+
+  info->LoadIcon(QVariantList() << u"edit-delete"_s, QString());
+  ASSERT_EQ(u"edit-delete"_s, index_.data(DeviceManager::Role_IconName).toString());
+  dialog_->ShowDevice(index_);
+  ASSERT_TRUE(IconList()->currentItem());
+  EXPECT_EQ(u"edit-delete"_s, IconList()->currentItem()->data(Qt::UserRole).toString());
+  EXPECT_FALSE(IconList()->currentItem()->icon().isNull());
+  EXPECT_EQ(icon_count + 1, IconList()->count());
+  // The icon is added last, so the list must be scrolled to it.
+  EXPECT_TRUE(WaitFor([this]() { return IconList()->viewport()->rect().contains(IconList()->visualItemRect(IconList()->currentItem())); }));
+  dialog_->accept();
+  EXPECT_EQ(u"edit-delete"_s, index_.data(DeviceManager::Role_IconName).toString());
+
+  // The icon is only in the list for this device.
+  info->LoadIcon(QVariantList() << u"device-ipod"_s, QString());
+  dialog_->ShowDevice(index_);
+  EXPECT_EQ(icon_count, IconList()->count());
+  EXPECT_EQ(u"device-ipod"_s, IconList()->currentItem()->data(Qt::UserRole).toString());
+
+  // Another icon can still be chosen.
+  IconList()->setCurrentRow(0);
+  dialog_->accept();
+  EXPECT_EQ(u"device"_s, index_.data(DeviceManager::Role_IconName).toString());
+
+}
+
+// Regression test: the labels of the hardware information were marked for translation, but not translated.
+TEST_F(DevicePropertiesTest, HardwareInfoLabelsAreTranslated) {
+
+  lister_.hardware_info.insert(u"Serial number"_s, u"1234"_s);
+  lister_.hardware_info.insert(u"UUID"_s, u"5678"_s);
+
+  TestTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+  dialog_->ShowDevice(index_);
+  QCoreApplication::removeTranslator(&translator);
+
+  const QTableWidget *hardware_info = dialog_->findChild<QTableWidget*>(u"hardware_info"_s);
+  ASSERT_TRUE(hardware_info);
+  QVariantMap shown_info;
+  for (int row = 0; row < hardware_info->rowCount(); ++row) {
+    shown_info.insert(hardware_info->item(row, 0)->text(), hardware_info->item(row, 1)->text());
+  }
+  EXPECT_EQ(4, shown_info.count());
+  EXPECT_EQ(u"1234"_s, shown_info.value(u"Seriennummer"_s).toString());
+  // A label without a translation is shown as it is.
+  EXPECT_EQ(u"5678"_s, shown_info.value(u"UUID"_s).toString());
 
 }
 

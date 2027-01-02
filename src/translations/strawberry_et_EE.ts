@@ -1469,17 +1469,6 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsool</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Käivita</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>teenuses </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
       <translation>Kasuta võimalusel KGlobalAccel kiirklahve</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Kuna see võib põhjustada klahvistiku hangumist, siis X11 kiirklahvide kasutame pole soovitatav! Tavaliselt peaksid kasutama kiirklahve MPRIS2 või KGlobalAccel vahendusel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
       <translation>&amp;Kaanepildi haldur</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Konsool</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-konsool</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Kas soovid jätkata?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Paus</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Esita</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Kas soovid jätkata?</translation>
       <translation>Liiguta alla</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Nool üles</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Liiguta üles</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Nool alla</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Kas soovid jätkata?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsool</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Käivita</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Kas soovid jätkata?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Paus</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Esita</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

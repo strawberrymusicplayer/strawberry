@@ -31,6 +31,7 @@
 #include <QPersistentModelIndex>
 #include <QList>
 #include <QString>
+#include <QFont>
 #include <QStringList>
 
 #include "includes/scoped_ptr.h"
@@ -61,6 +62,8 @@ class DeviceItemDelegate : public CollectionItemDelegate {
 
  public:
   explicit DeviceItemDelegate(QObject *parent);
+
+  static QFont StatusFont(const QFont &font);
 
   static const int kIconPadding;
 
@@ -120,6 +123,8 @@ class DeviceView : public AutoExpandingTreeView {
   QModelIndex MapToDevice(const QModelIndex &merged_model_index) const;
   QModelIndex MapToCollection(const QModelIndex &merged_model_index) const;
   QModelIndex FindParentDevice(const QModelIndex &merged_model_index) const;
+  bool CanCopySelectedSongs() const;
+  bool CanDeleteSelectedSongs() const;
   SongList GetSelectedSongs() const;
   StorageSongsList GetSelectedSongsByStorage() const;
 

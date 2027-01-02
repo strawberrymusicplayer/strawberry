@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -106,14 +106,14 @@ class SubsonicService : public StreamingService {
 
  public Q_SLOTS:
   void SendPing();
-  void SendPingWithCredentials(QUrl url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool redirect = false);
+  void SendPingWithCredentials(QUrl url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool http2, const bool verify_certificate, const bool redirect = false);
   void GetSongs() override;
   void DeleteSongs();
   void ResetSongsRequest() override;
 
  private Q_SLOTS:
   void HandlePingSSLErrors(const QList<QSslError> &ssl_errors);
-  void HandlePingReply(QNetworkReply *reply, const QUrl &url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method);
+  void HandlePingReply(QNetworkReply *reply, const QUrl &url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool http2, const bool verify_certificate);
   void SongsResultsReceived(const SongMap &songs, const QString &error);
   void MigratePasswordFinished();
   void ReadPasswordFinished();
