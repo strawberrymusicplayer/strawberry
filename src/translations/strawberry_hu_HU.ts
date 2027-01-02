@@ -7407,6 +7407,13 @@ másodpercnél hosszabbak, illetve legalább a felükig vagy 4 percig vannak lej
     </message>
   </context>
   <context>
+    <name>SystemTrayIconUtils</name>
+    <message>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
+    </message>
+  </context>
+  <context>
     <name>TagFetcher</name>
     <message>
       <source>Stage: %1</source>

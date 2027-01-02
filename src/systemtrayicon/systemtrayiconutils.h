@@ -23,10 +23,12 @@
 #define SYSTEMTRAYICONUTILS_H
 
 #include <QPixmap>
+#include <QString>
 
 namespace SystemTrayIconUtils {
 
 QPixmap CreateIcon(const QPixmap &pixmap_icon_normal, const QPixmap &pixmap_icon_grey, const QPixmap &pixmap_icon_state, const bool show_progress, const int song_progress);
+QString NowPlayingText();
 
 }  // namespace SystemTrayIconUtils
 

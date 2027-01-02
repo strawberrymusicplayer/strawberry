@@ -119,7 +119,7 @@ class MacSystemTrayIconPrivate {
     dock_menu_ = [[NSMenu alloc] initWithTitle:@"DockMenu"];
 
     // This file is not built with automatic reference counting, so the objects which are allocated are released in the destructor, and the strings from toNSString() are autoreleased.
-    const QString title = QCoreApplication::translate("MacSystemTrayIcon", "Now Playing");
+    const QString title = SystemTrayIconUtils::NowPlayingText();
     now_playing_ = [[NSMenuItem alloc] initWithTitle:title.toNSString() action:nullptr keyEquivalent:@""];
     now_playing_artist_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
     now_playing_title_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];

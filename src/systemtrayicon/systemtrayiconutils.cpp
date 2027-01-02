@@ -23,6 +23,8 @@
 
 #include <cmath>
 
+#include <QCoreApplication>
+#include <QString>
 #include <QPixmap>
 #include <QPainter>
 #include <QPoint>
@@ -83,6 +85,11 @@ QPixmap CreateIcon(const QPixmap &pixmap_icon_normal, const QPixmap &pixmap_icon
 
   return pixmap_drawn;
 
+}
+
+// Only used by the dock menu on macOS, it's here because texts in files which are only built on macOS are not found when the translations are updated on other platforms.
+QString NowPlayingText() {
+  return QCoreApplication::translate("SystemTrayIconUtils", "Now Playing");
 }
 
 }  // namespace SystemTrayIconUtils

@@ -7915,6 +7915,13 @@ Are you sure you want to continue?</source>
     </message>
 </context>
 <context>
+    <name>SystemTrayIconUtils</name>
+    <message>
+        <source>Now Playing</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>TagEditor</name>
     <message>
         <source>Edit track information</source>

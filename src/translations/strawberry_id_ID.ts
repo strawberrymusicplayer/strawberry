@@ -7401,6 +7401,13 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     </message>
   </context>
   <context>
+    <name>SystemTrayIconUtils</name>
+    <message>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
+    </message>
+  </context>
+  <context>
     <name>TagFetcher</name>
     <message>
       <source>Stage: %1</source>
