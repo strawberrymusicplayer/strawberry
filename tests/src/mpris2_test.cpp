@@ -886,6 +886,37 @@ TEST_F(Mpris2PlayerTest, TrackAddedIsOnlySentForTracksInTrackList) {
 
 }
 
+// Regression test: going to a track was taken as an automatic track change, so the playing track was not counted as skipped.
+TEST_F(Mpris2PlayerTest, GoToSkipsPlayingTrack) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  SongList songs;
+  for (int i = 0; i < 3; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  const PlaylistItemPtr playing_item = player_->GetCurrentItem();
+  const Track_Ids tracks = mpris2_->Tracks();
+  ASSERT_EQ(3, tracks.count());
+
+  QSignalSpy spy_skipped(&*player_, &Player::TrackSkipped);
+  mpris2_->GoTo(tracks.at(2));
+  EXPECT_EQ(2, playlist->current_row());
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
+  ASSERT_EQ(1, spy_skipped.count());
+  EXPECT_EQ(playing_item, spy_skipped.first().first().value<PlaylistItemPtr>());
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"

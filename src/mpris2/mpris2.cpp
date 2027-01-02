@@ -907,7 +907,7 @@ void Mpris2::GoTo(const QDBusObjectPath &trackId) {
   if (playlist_item_index >= 0) {
     // GoTo on the root object only changes the current track; it does not replace the track list.
     // Clients learn of the new current track via the Player Metadata mpris:trackid change.
-    player_->PlayAt(playlist_item_index, false, 0, EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Always, false);
+    player_->PlayAt(playlist_item_index, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always, false);
   }
 
 }
