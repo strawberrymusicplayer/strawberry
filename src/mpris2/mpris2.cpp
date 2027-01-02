@@ -298,6 +298,7 @@ QStringList Mpris2::SupportedUriSchemes() const {
 
   static QStringList res = QStringList() << u"file"_s
                                          << u"http"_s
+                                         << u"https"_s
                                          << u"cdda"_s
                                          << u"smb"_s
                                          << u"sftp"_s;
