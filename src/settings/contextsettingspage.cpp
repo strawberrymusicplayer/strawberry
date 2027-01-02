@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -58,17 +58,6 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"view-choose"_s, true, 0, 32));
 
-  checkboxes_[QLatin1String(kAlbum)] = ui_->checkbox_album;
-  checkboxes_[QLatin1String(kTechnicalData)] = ui_->checkbox_technical_data;
-  checkboxes_[QLatin1String(kSongLyrics)] = ui_->checkbox_song_lyrics;
-  checkboxes_[QLatin1String(kSyncedLyrics)] = ui_->checkbox_synced_lyrics;
-  checkboxes_[QLatin1String(kSyncedLyricsClickToSeek)] = ui_->checkbox_synced_lyrics_click_to_seek;
-  checkboxes_[QLatin1String(kSearchCover)] = ui_->checkbox_search_cover;
-  checkboxes_[QLatin1String(kSearchLyrics)] = ui_->checkbox_search_lyrics;
-
-  checkboxes_[QLatin1String(kSyncedLyricsBold)] = ui_->checkbox_synced_lyrics_bold;
-  checkboxes_[QLatin1String(kSyncedLyricsItalic)] = ui_->checkbox_synced_lyrics_italic;
-  checkboxes_[QLatin1String(kSyncedLyricsSystemColor)] = ui_->checkbox_synced_lyrics_system_color;
   QObject::connect(ui_->select_synced_lyrics_color, &QPushButton::clicked, this, &ContextSettingsPage::SelectSyncedLyricsColor);
   QObject::connect(ui_->checkbox_synced_lyrics_system_color, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsColor);
   QObject::connect(ui_->checkbox_synced_lyrics_bold, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsNotHighlighted);
@@ -150,10 +139,15 @@ void ContextSettingsPage::Load() {
   ui_->context_custom_text1->setText(s.value(kSettingsTitleFmt, QLatin1String(kDefaultTitleFmt)).toString());
   ui_->context_custom_text2->setText(s.value(kSettingsSummaryFmt, QLatin1String(kDefaultSummaryFmt)).toString());
 
-  const QStringList checkbox_keys = checkboxes_.keys();
-  for (const QString &i : checkbox_keys) {
-    checkboxes_.value(i)->setChecked(s.value(i, checkboxes_.value(i)->isChecked()).toBool());
-  }
+  ui_->checkbox_album->setChecked(s.value(kAlbum, kDefaultAlbum).toBool());
+  ui_->checkbox_technical_data->setChecked(s.value(kTechnicalData, kDefaultTechnicalData).toBool());
+  ui_->checkbox_song_lyrics->setChecked(s.value(kSongLyrics, kDefaultSongLyrics).toBool());
+  ui_->checkbox_synced_lyrics->setChecked(s.value(kSyncedLyrics, kDefaultSyncedLyrics).toBool());
+  ui_->checkbox_synced_lyrics_click_to_seek->setChecked(s.value(kSyncedLyricsClickToSeek, kDefaultSyncedLyricsClickToSeek).toBool());
+  ui_->checkbox_search_lyrics->setChecked(s.value(kSearchLyrics, kDefaultSearchLyrics).toBool());
+  ui_->checkbox_synced_lyrics_bold->setChecked(s.value(kSyncedLyricsBold, kDefaultSyncedLyricsBold).toBool());
+  ui_->checkbox_synced_lyrics_italic->setChecked(s.value(kSyncedLyricsItalic, kDefaultSyncedLyricsItalic).toBool());
+  ui_->checkbox_synced_lyrics_system_color->setChecked(s.value(kSyncedLyricsSystemColor, kDefaultSyncedLyricsSystemColor).toBool());
   ui_->checkbox_synced_lyrics->setEnabled(ui_->checkbox_song_lyrics->isChecked());
 
   // Invalid when no color was chosen, then the system text color is shown, and no color is saved, so it follows the theme.
@@ -195,10 +189,16 @@ void ContextSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
   s.setValue(kSettingsTitleFmt, ui_->context_custom_text1->text());
   s.setValue(kSettingsSummaryFmt, ui_->context_custom_text2->text());
-  const QStringList checkbox_keys = checkboxes_.keys();
-  for (const QString &i : checkbox_keys) {
-    s.setValue(i, checkboxes_.value(i)->isChecked());
-  }
+  s.setValue(kAlbum, ui_->checkbox_album->isChecked());
+  s.setValue(kTechnicalData, ui_->checkbox_technical_data->isChecked());
+  s.setValue(kSongLyrics, ui_->checkbox_song_lyrics->isChecked());
+  s.setValue(kSyncedLyrics, ui_->checkbox_synced_lyrics->isChecked());
+  s.setValue(kSyncedLyricsClickToSeek, ui_->checkbox_synced_lyrics_click_to_seek->isChecked());
+  s.setValue(kSearchCover, ui_->checkbox_search_cover->isChecked());
+  s.setValue(kSearchLyrics, ui_->checkbox_search_lyrics->isChecked());
+  s.setValue(kSyncedLyricsBold, ui_->checkbox_synced_lyrics_bold->isChecked());
+  s.setValue(kSyncedLyricsItalic, ui_->checkbox_synced_lyrics_italic->isChecked());
+  s.setValue(kSyncedLyricsSystemColor, ui_->checkbox_synced_lyrics_system_color->isChecked());
   s.setValue(kFontHeadline, ui_->font_headline->currentFont().family());
   s.setValue(kFontNormal, ui_->font_normal->currentFont().family());
   s.setValue(kFontSizeHeadline, ui_->font_size_headline->value());
