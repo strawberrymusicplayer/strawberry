@@ -1911,11 +1911,11 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
     </message>
     <message>
       <source>%1 needs authentication.</source>
-      <translation>%1 Scrobbler krever autentisering</translation>
+      <translation>%1 krever autentisering.</translation>
     </message>
     <message>
       <source>%1 does not need authentication.</source>
-      <translation>%1 Scrobbler bruker autentisering</translation>
+      <translation>%1 krever ikke autentisering.</translation>
     </message>
     <message>
       <source>No provider selected.</source>
