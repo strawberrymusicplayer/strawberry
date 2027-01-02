@@ -360,7 +360,7 @@ void SettingsDialog::OpenAtPage(const Page page) {
   }
 
   ui_->list->setCurrentItem(pages_.value(page).item_);
-  show();
+  Utilities::ShowAndActivateWindow(this);
 
 }
 
