@@ -246,6 +246,7 @@ class Mpris2 : public QObject {
   QUuid current_playlist_item_uuid() const;
   QDBusObjectPath current_track_id(const QUuid &current_row) const;
 
+  bool CanPlay(const EngineBase::State state) const;
   bool CanSeek(EngineBase::State state) const;
 
   QString DesktopEntryAbsolutePath() const;

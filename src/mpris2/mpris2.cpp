@@ -213,7 +213,7 @@ void Mpris2::EngineStateChanged(EngineBase::State newState) {
     QueueTrackListNotification();
   }
 
-  EmitNotification(u"CanPlay"_s);
+  EmitNotification(u"CanPlay"_s, CanPlay(newState));
   EmitNotification(u"CanPause"_s);
   EmitNotification(u"PlaybackStatus"_s, PlaybackStatus(newState));
   EmitNotification(u"CanSeek"_s, CanSeek(newState));
@@ -636,9 +636,18 @@ bool Mpris2::CanGoPrevious() const {
 
 bool Mpris2::CanPlay() const {
 
-  const bool can_play = playlist_manager_->active() && playlist_manager_->active()->rowCount() != 0;
+  const bool can_play = CanPlay(player_->GetState());
   qLog(Debug) << "MPRIS2: Can play" << can_play;
   return can_play;
+
+}
+
+// The song which is playing or paused can be resumed even if it's not in the active playlist anymore, like when the playlist was cleared.
+bool Mpris2::CanPlay(const EngineBase::State state) const {
+
+  if (state == EngineBase::State::Playing || state == EngineBase::State::Paused) return true;
+
+  return playlist_manager_->active() && playlist_manager_->active()->rowCount() != 0;
 
 }
 

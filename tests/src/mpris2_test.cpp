@@ -477,4 +477,43 @@ TEST_F(Mpris2PlayerTest, PositionIsSetWhenPlayingSongIsRemoved) {
 
 }
 
+// Regression test: a paused song could not be resumed after the playlist was cleared, since songs could only be played when the playlist was not empty.
+TEST_F(Mpris2PlayerTest, PausedSongIsResumedWhenPlaylistIsCleared) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  EXPECT_FALSE(mpris2_->CanPlay());
+
+  // Player waits with playing until the playlists are loaded.
+  player_->PlaylistsLoaded();
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  EXPECT_TRUE(mpris2_->CanPlay());
+
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  playlist->Clear();
+  ASSERT_EQ(0, playlist->rowCount());
+  EXPECT_TRUE(mpris2_->CanPlay());
+
+  mpris2_->Pause();
+  ASSERT_EQ(EngineBase::State::Paused, engine_->state_);
+  EXPECT_TRUE(mpris2_->CanPlay());
+  mpris2_->Play();
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
+
+  // There is nothing to play after it's stopped.
+  mpris2_->Stop();
+  EXPECT_FALSE(mpris2_->CanPlay());
+  mpris2_->Play();
+  EXPECT_EQ(EngineBase::State::Empty, engine_->state_);
+
+}
+
 }  // namespace
