@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,6 +29,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QStandardPaths>
 #include <QVariant>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -59,6 +60,8 @@ class FakeNotifications : public QDBusVirtualObject {
   uint last_id = 0;
   QStringList capabilities = QStringList() << u"body"_s << u"body-markup"_s;
   int capabilities_requests = 0;
+  // The error which is sent for each notification, when it's not empty.
+  QString notify_error;
 
   QString introspect(const QString &path) const override {
 
@@ -75,6 +78,9 @@ class FakeNotifications : public QDBusVirtualObject {
     else if (message.member() == "GetCapabilities"_L1) {
       ++capabilities_requests;
       connection.send(message.createReply(QVariant(capabilities)));
+    }
+    else if (message.member() == "Notify"_L1 && !notify_error.isEmpty()) {
+      connection.send(message.createErrorReply(notify_error, u"The notification can't be shown"_s));
     }
     else if (message.member() == "Notify"_L1) {
       const uint replaces_id = message.arguments().value(1).toUInt();
@@ -163,6 +169,91 @@ TEST_F(OSDDBusTest, FallsBackWithoutNotificationServer) {
   EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
 
   session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+// Regression test: only an unknown service was taken for a missing notification server, so when the notification server could not be started, every notification was lost.
+TEST_F(OSDDBusTest, FallsBackWhenNotificationServerCantBeStarted) {
+
+  if (!OnPrivateSessionBus()) {
+    const QString false_program = QStandardPaths::findExecutable(u"false"_s);
+    if (false_program.isEmpty()) GTEST_SKIP() << "Needs a program which fails to start the notification server with.";
+    RunOnPrivateSessionBus("[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=" + false_program.toUtf8() + "\n");
+    return;
+  }
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.SupportsNativeNotifications(); }));
+
+  osd.VolumeChanged(50);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+}
+
+// Regression test: without a session bus the calls to the notification server are never finished, so every notification was lost.
+TEST_F(OSDDBusTest, FallsBackWithoutSessionBus) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  // The session bus is connected when it's used the first time.
+  qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/strawberry-test-bus");
+  if (QDBusConnection::sessionBus().isConnected()) GTEST_SKIP() << "The session bus is already connected.";
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+  EXPECT_FALSE(osd.SupportsNativeNotifications());
+
+  osd.VolumeChanged(50);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+}
+
+// After an error, native notifications are still supported while the notification server is running, but not when it's gone.
+TEST_F(OSDDBusTest, FallsBackAfterErrorOnlyWhenNotificationServerIsGone) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
+  osd.ReloadSettings();
+
+  fake_notifications.notify_error = u"org.freedesktop.DBus.Error.NoReply"_s;
+  osd.VolumeChanged(50);
+  QTest::qWait(200);
+  EXPECT_TRUE(osd.SupportsNativeNotifications());
+
+  fake_notifications.notify_error.clear();
+  osd.VolumeChanged(60);
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Volume 60%"_s, fake_notifications.bodies);
+  EXPECT_TRUE(osd.SupportsNativeNotifications());
+  QTest::qWait(100);
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  osd.VolumeChanged(70);
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.SupportsNativeNotifications(); }));
+
+  osd.VolumeChanged(80);
+  EXPECT_EQ(u"Volume 80%"_s, PrettyOSDMessage());
+
   session_bus.unregisterObject(QLatin1String(kNotificationsPath));
 
 }

@@ -53,7 +53,8 @@ inline bool OnPrivateSessionBus() {
 
 // For tests which register services, like a fake notification server, so they are never run on the session bus of the desktop.
 // The test is run again in a new process with a private session bus instead, which has no services which can be started by D-Bus activation, so no notification server of the desktop is started on it.
-inline void RunOnPrivateSessionBus() {
+// Only the service in the service file is added, when it's not empty.
+inline void RunOnPrivateSessionBus(const QByteArray &service_file = QByteArray()) {
 
   const QString dbus_run_session = QStandardPaths::findExecutable(u"dbus-run-session"_s);
   if (dbus_run_session.isEmpty()) {
@@ -62,6 +63,12 @@ inline void RunOnPrivateSessionBus() {
 
   QTemporaryDir temporary_dir;
   ASSERT_TRUE(temporary_dir.isValid());
+  if (!service_file.isEmpty()) {
+    QFile file(temporary_dir.filePath(u"test.service"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(service_file);
+    file.close();
+  }
   QFile config_file(temporary_dir.filePath(u"session.conf"_s));
   ASSERT_TRUE(config_file.open(QIODevice::WriteOnly));
   // The socket is created in /tmp, like with the default configuration, since the path of a socket can't be long.
@@ -71,12 +78,13 @@ inline void RunOnPrivateSessionBus() {
     "  <type>session</type>\n"
     "  <listen>unix:tmpdir=/tmp</listen>\n"
     "  <auth>EXTERNAL</auth>\n"
+    "  <servicedir>%1</servicedir>\n"
     "  <policy context=\"default\">\n"
     "    <allow send_destination=\"*\" eavesdrop=\"true\"/>\n"
     "    <allow eavesdrop=\"true\"/>\n"
     "    <allow own=\"*\"/>\n"
     "  </policy>\n"
-    "</busconfig>\n").toUtf8());
+    "</busconfig>\n").arg(temporary_dir.path()).toUtf8());
   config_file.close();
 
   const ::testing::TestInfo *test_info = ::testing::UnitTest::GetInstance()->current_test_info();

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,6 +36,7 @@
 #include <QVersionNumber>
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusError>
 #include <QDBusPendingCall>
 #include <QDBusPendingReply>
@@ -110,7 +111,13 @@ OSDDBus::OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
 
 OSDDBus::~OSDDBus() = default;
 
+// Without a session bus there is no notification server, and the calls are never finished, so they are not made.
 void OSDDBus::Init() {
+
+  if (!QDBusConnection::sessionBus().isConnected()) {
+    SetServerAvailable(false);
+    return;
+  }
 
   // The interface is not checked with isValid(), which is false until the notification server owns the service, also when it's started by D-Bus activation with the first call.
   // A notification server which can't be reached is reported when the server information is received.
@@ -155,9 +162,12 @@ void OSDDBus::GetCapabilitiesFinished(QDBusPendingCallWatcher *watcher) {
 
 bool OSDDBus::NativeNotificationsSupportMarkup() const { return body_markup_; }
 
-bool OSDDBus::IsServerUnavailableError(const QDBusError &error) {
+// Used when a call failed, the error depends on why there is no notification server, like when it can't be started by D-Bus activation.
+// A notification server which is running can still show notifications after an error, like when it was slow to reply.
+bool OSDDBus::IsServerRunning() {
 
-  return error.type() == QDBusError::ServiceUnknown || error.name() == "org.freedesktop.DBus.Error.NameHasNoOwner"_L1;
+  const QDBusConnectionInterface *bus_interface = QDBusConnection::sessionBus().interface();
+  return bus_interface && bus_interface->isServiceRegistered(QString::fromUtf8(OrgFreedesktopNotificationsInterface::staticInterfaceName())).value();
 
 }
 
@@ -190,7 +200,7 @@ void OSDDBus::GetServerInformationFinished(QDBusPendingCallWatcher *watcher) {
   const QDBusPendingReply<QString, QString, QString, QString> reply = *watcher;
   if (reply.isError()) {
     qLog(Error) << "Could not retrieve notification server information." << reply.error();
-    if (IsServerUnavailableError(reply.error())) SetServerAvailable(false);
+    if (!IsServerRunning()) SetServerAvailable(false);
     return;
   }
 
@@ -268,7 +278,7 @@ void OSDDBus::CallFinished(QDBusPendingCallWatcher *watcher) {
   const QDBusPendingReply<uint> reply = *watcher;
   if (reply.isError()) {
     qLog(Warning) << "Error sending notification" << reply.error().name();
-    if (IsServerUnavailableError(reply.error())) {
+    if (!IsServerRunning()) {
       // The notification can't be sent either.
       queued_notification_.reset();
       SetServerAvailable(false);
