@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -253,11 +253,8 @@ void ScrobblerSettingsPage::LastFM_AuthenticationComplete(const bool success, co
   if (!lastfm_waiting_for_auth_) return;
   lastfm_waiting_for_auth_ = false;
 
-  if (success) {
-    Save();
-  }
-  else {
-    if (!error.isEmpty()) QMessageBox::warning(this, u"Authentication failed"_s, error);
+  if (!success && !error.isEmpty()) {
+    QMessageBox::warning(this, u"Authentication failed"_s, error);
   }
 
   LastFM_RefreshControls(success);
@@ -297,10 +294,7 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
   if (!listenbrainz_waiting_for_auth_) return;
   listenbrainz_waiting_for_auth_ = false;
 
-  if (success) {
-    Save();
-  }
-  else {
+  if (!success) {
     QMessageBox::warning(this, u"Authentication failed"_s, error);
   }
 
