@@ -37,6 +37,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
@@ -123,6 +124,12 @@ class SubsonicSettingsPageTest : public ::testing::TestWithParam<bool> {
     s.remove(QLatin1String(SubsonicSettings::kSettingsGroup));
     s.remove(QLatin1String(CredentialsManager::kSettingsGroup));
   }
+
+  static QVariant SavedServerUrl() {
+    Settings s;
+    s.beginGroup(SubsonicSettings::kSettingsGroup);
+    return s.value(SubsonicSettings::kUrl);
+  }
 };
 
 // Regression test: the connection was tested with the saved HTTP/2 and certificate options instead of the ones shown on the page.
@@ -150,6 +157,41 @@ TEST_P(SubsonicSettingsPageTest, TestUsesShownOptions) {
     EXPECT_EQ(GetParam(), network_request.attribute(QNetworkRequest::Http2AllowedAttribute).toBool());
     EXPECT_EQ(GetParam(), network_request.sslConfiguration().peerVerifyMode() != QSslSocket::VerifyNone);
   }
+
+}
+
+// Regression test: a server URL that can't be parsed, like an address without "http://", was saved as an empty URL, so the text was gone when the settings were opened again.
+TEST_P(SubsonicSettingsPageTest, InvalidServerUrlIsKept) {
+
+  constexpr char kInvalidUrl[] = "192.168.1.5:4533";
+
+  const SharedPtr<CredentialsManager> credentials_manager = make_shared<CredentialsManager>();
+  SubsonicSettingsPage page(nullptr, nullptr, credentials_manager);
+  page.Load();
+  QLineEdit *server_url = page.findChild<QLineEdit*>(u"server_url"_s);
+  ASSERT_NE(nullptr, server_url);
+  server_url->setText(QLatin1String(kInvalidUrl));
+  page.Apply();
+  page.Load();
+  EXPECT_EQ(QLatin1String(kInvalidUrl), server_url->text());
+  // The service doesn't use it.
+  EXPECT_FALSE(SavedServerUrl().toUrl().isValid());
+
+}
+
+// Regression test: a server URL pasted with a space at the end was invalid, and saved as an empty URL.
+TEST_P(SubsonicSettingsPageTest, SpacesAroundServerUrlAreRemoved) {
+
+  const SharedPtr<CredentialsManager> credentials_manager = make_shared<CredentialsManager>();
+  SubsonicSettingsPage page(nullptr, nullptr, credentials_manager);
+  page.Load();
+  QLineEdit *server_url = page.findChild<QLineEdit*>(u"server_url"_s);
+  ASSERT_NE(nullptr, server_url);
+  server_url->setText(u" https://server.example.com:4533 "_s);
+  page.Apply();
+  EXPECT_EQ(QUrl(u"https://server.example.com:4533"_s), SavedServerUrl().toUrl());
+  page.Load();
+  EXPECT_EQ(u"https://server.example.com:4533"_s, server_url->text());
 
 }
 

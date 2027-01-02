@@ -24,6 +24,9 @@
 
 #include <QList>
 #include <QPointer>
+#include <QVariant>
+#include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -54,6 +57,8 @@ class StreamingSettingsPage : public SettingsPage {
 
   void InitStreamingService(const QList<QWidget*> &service_widgets);
   void UpdateServiceWidgets();
+
+  static QVariant ServerUrlValue(const QUrl &server_url, const QString &text);
 
   virtual void ConnectService(StreamingService *service) { Q_UNUSED(service) }
   virtual void ServiceChanged() {}

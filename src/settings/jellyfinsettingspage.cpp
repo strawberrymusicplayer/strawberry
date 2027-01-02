@@ -137,7 +137,7 @@ void JellyfinSettingsPage::ReadPassword() {
   if (password_requested_ || ui_->username->text().isEmpty()) return;
   password_requested_ = true;
 
-  read_password_server_url_ = QUrl(ui_->server_url->text());
+  read_password_server_url_ = QUrl(ui_->server_url->text().trimmed());
   read_password_username_ = ui_->username->text();
   StartPasswordRead();
 
@@ -292,7 +292,7 @@ void JellyfinSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
 
   // Don't enable Jellyfin with an invalid server URL.
-  const QUrl server_url(ui_->server_url->text());
+  const QUrl server_url(ui_->server_url->text().trimmed());
   bool enabled = ui_->enable->isChecked();
   if (enabled && !IsValidServerUrl(server_url)) {
     enabled = false;
@@ -306,7 +306,7 @@ void JellyfinSettingsPage::Save() {
 
   s.setValue(kEnabled, enabled);
   JellyfinService::SaveFavoritesAccount();
-  s.setValue(kUrl, server_url);
+  s.setValue(kUrl, ServerUrlValue(server_url, ui_->server_url->text().trimmed()));
   // Only remember an HTTP server URL the user accepted, a declined or unconfirmed URL is confirmed when Jellyfin is enabled.
   if (server_url.scheme() == "http"_L1 && server_url == confirmed_server_url_) {
     s.setValue(kHttpUrlAccepted, server_url);
@@ -340,7 +340,7 @@ void JellyfinSettingsPage::TestClicked() {
     return;
   }
 
-  const QUrl server_url(ui_->server_url->text());
+  const QUrl server_url(ui_->server_url->text().trimmed());
   if (!IsValidServerUrl(server_url)) {
     QMessageBox::critical(this, tr("Configuration incorrect"), tr("Server URL is invalid."));
     return;

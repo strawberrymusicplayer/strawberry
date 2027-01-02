@@ -19,6 +19,9 @@
 
 #include "config.h"
 
+#include <QVariant>
+#include <QString>
+#include <QUrl>
 #include <QWidget>
 #include <QLabel>
 #include <QBoxLayout>
@@ -95,6 +98,11 @@ void StreamingSettingsPage::UpdateServiceWidgets() {
   }
   if (service_note_) service_note_->setVisible(!running);
 
+}
+
+// Returns the value to save for the server URL, the text is saved when it's not a valid URL, so it can be corrected later, the service reads it as an invalid URL.
+QVariant StreamingSettingsPage::ServerUrlValue(const QUrl &server_url, const QString &text) {
+  return server_url.isValid() ? QVariant(server_url) : QVariant(text);
 }
 
 void StreamingSettingsPage::ServiceAdded(const SharedPtr<StreamingService> service) {

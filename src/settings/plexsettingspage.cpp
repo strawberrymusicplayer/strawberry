@@ -131,6 +131,7 @@ void PlexSettingsPage::Load() {
   s.beginGroup(kSettingsGroup);
   ui_->enable->setChecked(s.value(kEnabled, kDefaultEnabled).toBool());
   const QUrl server_url = s.value(kServerUrl).toUrl();
+  const QString server_url_text = s.value(kServerUrl).toString();
   const QString server_name = s.value(kServerName).toString();
   const QString machine_identifier = s.value(kServerMachineIdentifier).toString();
   if (!machine_identifier.isEmpty()) {
@@ -143,9 +144,9 @@ void PlexSettingsPage::Load() {
     }
     ui_->server_url->setCurrentIndex(idx);
   }
-  else if (!server_url.isEmpty()) {
+  else if (!server_url_text.isEmpty()) {
     // A manually entered URL.
-    ui_->server_url->setCurrentText(server_url.toString());
+    ui_->server_url->setCurrentText(server_url_text);
   }
   else {
     ui_->server_url->setCurrentIndex(-1);
@@ -237,8 +238,9 @@ void PlexSettingsPage::Save() {
   else {
     // A manually entered URL.
     const QUrl server_url = ServerUrlFromUi();
-    if (server_url != s.value(kServerUrl).toUrl() || s.contains(kServerMachineIdentifier)) {
-      s.setValue(kServerUrl, server_url);
+    const QVariant server_url_value = ServerUrlValue(server_url, ui_->server_url->currentText().trimmed());
+    if (server_url_value.toString() != s.value(kServerUrl).toString() || s.contains(kServerMachineIdentifier)) {
+      s.setValue(kServerUrl, server_url_value);
       s.remove(kServerName);
       s.remove(kServerMachineIdentifier);
       s.setValue(kServerToken, ServerTokenForUrl(server_url).toUtf8().toBase64());

@@ -159,6 +159,29 @@ TEST_F(PlexSettingsPageTest, SavedServerUrlIsShownAfterCancel) {
 
 }
 
+// Regression test: a server URL that can't be parsed, like an address without "http://", was saved as an empty URL, so the text was gone when the settings were opened again.
+TEST_F(PlexSettingsPageTest, InvalidServerUrlIsKept) {
+
+  page_->Load();
+  server_url_->setCurrentText(u"192.168.1.5:32400"_s);
+  page_->Apply();
+  page_->Load();
+  EXPECT_EQ(u"192.168.1.5:32400"_s, server_url_->currentText());
+
+  // Another invalid URL replaces it.
+  server_url_->setCurrentText(u"192.168.1.6:32400"_s);
+  page_->Apply();
+  page_->Load();
+  EXPECT_EQ(u"192.168.1.6:32400"_s, server_url_->currentText());
+
+  // It's removed when the field is cleared.
+  server_url_->clearEditText();
+  page_->Apply();
+  page_->Load();
+  EXPECT_EQ(QString(), server_url_->currentText());
+
+}
+
 // Records the requests, the replies have no data, and nothing is sent to the network.
 class FakeNetworkAccessManager : public NetworkAccessManager {
  public:

@@ -156,7 +156,8 @@ void SubsonicSettingsPage::Save() {
   Settings s;
   s.beginGroup(kSettingsGroup);
   s.setValue(kEnabled, ui_->enable->isChecked());
-  s.setValue(kUrl, QUrl(ui_->server_url->text()));
+  const QString server_url = ui_->server_url->text().trimmed();
+  s.setValue(kUrl, ServerUrlValue(QUrl(server_url), server_url));
   s.setValue(kUsername, ui_->username->text());
 
   // Requests are run in order, so the service reads the new password when it reloads the settings after this.
@@ -323,7 +324,7 @@ void SubsonicSettingsPage::TestClicked() {
     return;
   }
 
-  QUrl server_url(ui_->server_url->text());
+  QUrl server_url(ui_->server_url->text().trimmed());
   if (!server_url.isValid() || server_url.scheme().isEmpty() || server_url.host().isEmpty()) {
     QMessageBox::critical(this, tr("Configuration incorrect"), tr("Server URL is invalid."));
     return;

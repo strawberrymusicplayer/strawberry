@@ -22,11 +22,14 @@
 #include "gtest_include.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QString>
 #include <QTest>
 #include <QTimer>
+#include <QUrl>
+#include <QVariant>
 
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
@@ -63,6 +66,12 @@ class JellyfinSettingsPageTest : public ::testing::Test {
     s.remove(QLatin1String(JellyfinSettings::kSettingsGroup));
     s.remove(QLatin1String(CredentialsManager::kSettingsGroup));
   }
+
+  static QVariant SavedServerUrl() {
+    Settings s;
+    s.beginGroup(JellyfinSettings::kSettingsGroup);
+    return s.value(JellyfinSettings::kUrl);
+  }
 };
 
 // Regression test: an error message of the server with HTML tags was shown as HTML when the connection test failed, so parts of it could be missing or shown as links.
@@ -94,6 +103,41 @@ TEST_F(JellyfinSettingsPageTest, ConnectionTestErrorIsShownAsPlainText) {
   ASSERT_TRUE(QTest::qWaitFor([&text]() { return !text.isEmpty(); }, 5000));
   EXPECT_EQ(message, text);
   EXPECT_EQ(Qt::PlainText, text_format);
+
+}
+
+// Regression test: a server URL that can't be parsed, like an address without "http://", was saved as an empty URL, so the text was gone when the settings were opened again.
+TEST_F(JellyfinSettingsPageTest, InvalidServerUrlIsKept) {
+
+  constexpr char kInvalidUrl[] = "192.168.1.5:4533";
+
+  const SharedPtr<CredentialsManager> credentials_manager = make_shared<CredentialsManager>();
+  JellyfinSettingsPage page(nullptr, nullptr, credentials_manager);
+  page.Load();
+  QLineEdit *server_url = page.findChild<QLineEdit*>(u"server_url"_s);
+  ASSERT_NE(nullptr, server_url);
+  server_url->setText(QLatin1String(kInvalidUrl));
+  page.Apply();
+  page.Load();
+  EXPECT_EQ(QLatin1String(kInvalidUrl), server_url->text());
+  // The service doesn't use it.
+  EXPECT_FALSE(SavedServerUrl().toUrl().isValid());
+
+}
+
+// Regression test: a server URL pasted with a space at the end was invalid, and saved as an empty URL.
+TEST_F(JellyfinSettingsPageTest, SpacesAroundServerUrlAreRemoved) {
+
+  const SharedPtr<CredentialsManager> credentials_manager = make_shared<CredentialsManager>();
+  JellyfinSettingsPage page(nullptr, nullptr, credentials_manager);
+  page.Load();
+  QLineEdit *server_url = page.findChild<QLineEdit*>(u"server_url"_s);
+  ASSERT_NE(nullptr, server_url);
+  server_url->setText(u" https://server.example.com:4533 "_s);
+  page.Apply();
+  EXPECT_EQ(QUrl(u"https://server.example.com:4533"_s), SavedServerUrl().toUrl());
+  page.Load();
+  EXPECT_EQ(u"https://server.example.com:4533"_s, server_url->text());
 
 }
 
