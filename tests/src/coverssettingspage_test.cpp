@@ -27,6 +27,7 @@
 #include <QString>
 #include <QStringList>
 #include <QCheckBox>
+#include <QLabel>
 #include <QColor>
 #include <QLineEdit>
 #include <QListWidget>
@@ -42,7 +43,10 @@
 #include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/coverprovider.h"
 #include "covermanager/coverproviders.h"
+#include "covermanager/lastfmcoverprovider.h"
+#include "network/networkaccessmanager.h"
 #include "settings/coverssettingspage.h"
+#include "widgets/loginstatewidget.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -357,6 +361,27 @@ TEST_F(CoversSettingsPageTest, LoginErrorIsShownAsPlainText) {
   Q_EMIT cover_providers->ProviderByName(u"Fake"_s)->AuthenticationFailure(error);
   EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
   EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
+
+}
+
+// Regression test: the Last.fm cover provider only uses the API key, but it was shown with a login, which never finished.
+TEST_F(CoversSettingsPageTest, LastFmDoesNotNeedAuthentication) {
+
+  const SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
+  cover_providers->AddProvider(new LastFmCoverProvider(make_shared<NetworkAccessManager>()));
+  CoversSettingsPage page(nullptr, cover_providers);
+  page.Load();
+  SelectProvider(page);
+
+  const QLabel *label_auth_info = page.findChild<QLabel*>(u"label_auth_info"_s);
+  const QPushButton *button_authenticate = page.findChild<QPushButton*>(u"button_authenticate"_s);
+  const LoginStateWidget *login_state = page.findChild<LoginStateWidget*>(u"login_state"_s);
+  ASSERT_NE(nullptr, label_auth_info);
+  ASSERT_NE(nullptr, button_authenticate);
+  ASSERT_NE(nullptr, login_state);
+  EXPECT_EQ(u"Last.fm does not need authentication."_s, label_auth_info->text());
+  EXPECT_FALSE(button_authenticate->isVisibleTo(&page));
+  EXPECT_FALSE(login_state->isVisibleTo(&page));
 
 }
 
