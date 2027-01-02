@@ -54,6 +54,7 @@
 #include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "utilities/urlutils.h"
+#include "utilities/strutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "plexservice.h"
@@ -860,12 +861,11 @@ void PlexService::PingError(const QString &error) {
 
   if (!error.isEmpty()) errors_ << error;
 
-  QString error_html;
   for (const QString &e : std::as_const(errors_)) {
     qLog(Error) << "Plex:" << e;
-    error_html += e + "<br />"_L1;
   }
 
+  const QString error_html = Utilities::StringListToHTML(errors_);
   Q_EMIT TestFailure(error_html);
   Q_EMIT TestComplete(false, error_html);
 
