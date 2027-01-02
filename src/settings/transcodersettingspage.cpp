@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -81,13 +81,22 @@ void TranscoderSettingsPage::Load() {
 
 void TranscoderSettingsPage::Save() {
 
-  ui_->transcoding_flac->Save();
-  ui_->transcoding_wavpack->Save();
-  ui_->transcoding_vorbis->Save();
-  ui_->transcoding_opus->Save();
-  ui_->transcoding_speex->Save();
-  ui_->transcoding_aac->Save();
-  ui_->transcoding_asf->Save();
-  ui_->transcoding_mp3->Save();
+  SaveOptions(ui_->transcoding_flac);
+  SaveOptions(ui_->transcoding_wavpack);
+  SaveOptions(ui_->transcoding_vorbis);
+  SaveOptions(ui_->transcoding_opus);
+  SaveOptions(ui_->transcoding_speex);
+  SaveOptions(ui_->transcoding_aac);
+  SaveOptions(ui_->transcoding_asf);
+  SaveOptions(ui_->transcoding_mp3);
+
+}
+
+// The options can also be changed in the transcode dialog while the settings dialog is open, so they are loaded again first when they weren't changed on the page.
+// They are still saved then, since the transcoder only sets saved options, otherwise the encoder would use its own defaults instead of the ones shown.
+void TranscoderSettingsPage::SaveOptions(TranscoderOptionsInterface *options) const {
+
+  if (!IsWidgetChanged(options)) options->Load();
+  options->Save();
 
 }

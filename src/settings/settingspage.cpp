@@ -172,17 +172,34 @@ void SettingsPage::Apply() {
 
 }
 
-// Returns true when the checkbox, radio button or combobox was changed since the settings were loaded or applied.
+// Returns true when the widget, or a widget inside it, was changed since the settings were loaded or applied.
 bool SettingsPage::IsWidgetChanged(const QWidget *widget) const {
 
+  const auto contains = [widget](const QWidget *w) { return w == widget || widget->isAncestorOf(w); };
+
+  for (const QPair<QGroupBox*, bool> &groupbox : groupboxes_) {
+    if (contains(groupbox.first) && groupbox.first->isChecked() != groupbox.second) return true;
+  }
   for (const QPair<QCheckBox*, Qt::CheckState> &checkbox : checkboxes_) {
-    if (checkbox.first == widget) return checkbox.first->checkState() != checkbox.second;
+    if (contains(checkbox.first) && checkbox.first->checkState() != checkbox.second) return true;
   }
   for (const QPair<QRadioButton*, bool> &radiobutton : radiobuttons_) {
-    if (radiobutton.first == widget) return radiobutton.first->isChecked() != radiobutton.second;
+    if (contains(radiobutton.first) && radiobutton.first->isChecked() != radiobutton.second) return true;
   }
   for (const QPair<QComboBox*, QPair<int, QString>> &combobox : comboboxes_) {
-    if (combobox.first == widget) return combobox.first->currentIndex() != combobox.second.first || combobox.first->currentText() != combobox.second.second;
+    if (contains(combobox.first) && (combobox.first->currentIndex() != combobox.second.first || combobox.first->currentText() != combobox.second.second)) return true;
+  }
+  for (const QPair<QSpinBox*, int> &spinbox : spinboxes_) {
+    if (contains(spinbox.first) && spinbox.first->value() != spinbox.second) return true;
+  }
+  for (const QPair<QDoubleSpinBox*, double> &double_spinbox : double_spinboxes_) {
+    if (contains(double_spinbox.first) && double_spinbox.first->value() != double_spinbox.second) return true;
+  }
+  for (const QPair<QLineEdit*, QString> &lineedit : lineedits_) {
+    if (contains(lineedit.first) && lineedit.first->text() != lineedit.second) return true;
+  }
+  for (const QPair<QSlider*, int> &slider : sliders_) {
+    if (contains(slider.first) && slider.first->value() != slider.second) return true;
   }
 
   return false;
