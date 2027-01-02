@@ -47,7 +47,7 @@
 #include <QSharedPointer>
 
 #include "includes/shared_ptr.h"
-#include "core/enginemetadata.h"
+#include "enginemetadata.h"
 #ifdef HAVE_SPOTIFY
 #  include "constants/spotifysettings.h"
 #endif

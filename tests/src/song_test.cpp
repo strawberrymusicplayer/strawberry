@@ -32,7 +32,7 @@
 
 #include "constants/filefilterconstants.h"
 #include "core/song.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "utilities/coverutils.h"
 #include "utilities/randutils.h"
 

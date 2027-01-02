@@ -73,7 +73,7 @@
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
 #include "core/database.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "core/player.h"
 #include "core/song.h"
 #include "core/taskmanager.h"

@@ -535,7 +535,6 @@ set(SOURCES
   src/core/translations.cpp
   src/core/mimedata.cpp
   src/core/temporaryfile.cpp
-  src/core/enginemetadata.cpp
   src/core/songmimedata.cpp
   src/core/platforminterface.cpp
   src/core/standardpaths.cpp
@@ -653,6 +652,7 @@ set(SOURCES
   src/filterparser/filterparseruintnecomparator.cpp
 
   src/engine/enginebase.cpp
+  src/engine/enginemetadata.cpp
   src/engine/enginedevice.cpp
   src/engine/audiodevicelisters.cpp
   src/engine/audiodevicelister.cpp

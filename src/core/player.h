@@ -34,7 +34,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/urlhandler.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "engine/enginebase.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistitem.h"

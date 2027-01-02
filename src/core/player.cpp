@@ -46,7 +46,7 @@
 #include "core/song.h"
 #include "core/urlhandlers.h"
 #include "core/urlhandler.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "settings/settings.h"
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 #  include "core/sleepinhibitor.h"

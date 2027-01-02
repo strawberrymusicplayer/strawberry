@@ -59,7 +59,7 @@
 #include "core/logging.h"
 #include "core/standardpaths.h"
 #include "core/iconloader.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "utilities/strutils.h"
 #include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
