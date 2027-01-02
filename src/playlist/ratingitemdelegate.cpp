@@ -73,9 +73,10 @@ void RatingItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
     hover = selection_model && selection_model->isSelected(mouse_over_index_) && selection_model->isSelected(idx);
   }
 
-  const float rating = (hover ? RatingPainter::RatingForPos(mouse_over_pos_, option.rect) : idx.data().toFloat());
+  // The stars can be at another position in the hovered row, see PlaylistView::ContentRect().
+  const float rating = (hover ? RatingPainter::RatingForPos(mouse_over_pos_, Adjusted(option, mouse_over_index_).rect) : idx.data().toFloat());
 
-  painter_.Paint(painter, option.rect, rating);
+  painter_.Paint(painter, Adjusted(option, idx).rect, rating);
 
 }
 

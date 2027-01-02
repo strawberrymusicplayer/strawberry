@@ -708,6 +708,34 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
 
 }
 
+// Returns where the play or pause icon of the current track ends, it's drawn at the start of the row regardless of the columns.
+// It's the same for both icons, so nothing moves when pausing.
+int PlaylistView::CurrentTrackIconRight() const {
+
+  if (bars_enabled_) {
+    return currenttrack_bar_left_.isEmpty() ? 0 : currenttrack_bar_left_[0].width() / 3 * 2 + std::max(currenttrack_play_.width(), currenttrack_pause_.width());
+  }
+
+  return std::max(pixmap_tinyplay_.width() / 2 + pixmap_tinyplay_.width(), pixmap_tinypause_.width() / 2 + pixmap_tinypause_.width());
+
+}
+
+// Returns the part of the cell where the content is drawn, for the current track it starts after the play or pause icon.
+// The position without scrolling is used, so the content doesn't move inside the column when scrolling sideways.
+QRect PlaylistView::ContentRect(const QRect &rect, const QModelIndex &idx) const {
+
+  if (!idx.data(Playlist::Role_IsCurrent).toBool()) return rect;
+
+  const int offset = CurrentTrackIconRight() - (rect.left() + horizontalOffset());
+  if (offset <= 0) return rect;
+
+  QRect content_rect(rect);
+  content_rect.setLeft(std::min(rect.left() + offset, rect.right() + 1));
+
+  return content_rect;
+
+}
+
 // Returns the column of the current cell when it's in the row and the playlist has focus, otherwise -1.
 int PlaylistView::FocusColumn(const QModelIndex &idx) const {
 
@@ -1130,7 +1158,7 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
         // Clicking with Ctrl or Shift changes the selection, the songs are not rated.
         if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_ && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
           // Calculate which star was clicked
-          float new_rating = RatingPainter::RatingForPos(event->pos(), visualRect(idx));
+          float new_rating = RatingPainter::RatingForPos(event->pos(), ContentRect(visualRect(idx), idx));
           if (selectionModel()->isSelected(idx)) {
             // Update all the selected item ratings.
             // The rows are taken from the selection ranges, the list of all selected cells has a cell for each column of each row, so it's slow to make and to search with a large selection.

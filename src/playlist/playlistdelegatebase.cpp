@@ -27,8 +27,6 @@
 #include <QObject>
 #include <QAbstractItemView>
 #include <QTreeView>
-#include <QHeaderView>
-#include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QModelIndex>
@@ -41,7 +39,6 @@
 #include <QTextDocument>
 #include <QLocale>
 #include <QPainter>
-#include <QPoint>
 #include <QRect>
 #include <QSize>
 #include <QToolTip>
@@ -49,6 +46,7 @@
 #include <QtEvents>
 
 #include "playlist.h"
+#include "playlistview.h"
 #include "queueditemdelegate.h"
 #include "playlistdelegatebase.h"
 
@@ -151,19 +149,11 @@ void PlaylistDelegateBase::setEditorData(QWidget *editor, const QModelIndex &idx
 
 QStyleOptionViewItem PlaylistDelegateBase::Adjusted(const QStyleOptionViewItem &option, const QModelIndex &idx) const {
 
-  if (!view_) return option;
-
-  QPoint top_left(-view_->horizontalScrollBar()->value(), -view_->verticalScrollBar()->value());
-
-  if (view_->header()->logicalIndexAt(top_left) != idx.column()) {
-    return option;
-  }
-
   QStyleOptionViewItem ret(option);
 
-  if (idx.data(Playlist::Role_IsCurrent).toBool()) {
-    // Move the text in a bit on the first column for the song that's currently playing
-    ret.rect.setLeft(ret.rect.left() + 20);
+  // Move the content after the play or pause icon for the song that's currently playing.
+  if (const PlaylistView *playlist_view = qobject_cast<const PlaylistView*>(view_)) {
+    ret.rect = playlist_view->ContentRect(option.rect, idx);
   }
 
   return ret;

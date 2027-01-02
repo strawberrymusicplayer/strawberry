@@ -67,7 +67,7 @@ void SongSourceDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
   // Draw the background
   PlaylistDelegateBase::paint(painter, option, idx);
 
-  QStyleOptionViewItem option_copy(option);
+  QStyleOptionViewItem option_copy(Adjusted(option, idx));
   initStyleOption(&option_copy, idx);
 
   const QPixmap pixmap = LookupPixmap(idx.data().value<Song::Source>(), option_copy.decorationSize, qobject_cast<QWidget*>(parent())->devicePixelRatioF());
