@@ -674,6 +674,44 @@ TEST_F(Mpris2PlayerTest, TracksPropertyIsInvalidatedWhenItChanges) {
 
 }
 
+// Regression test: clients were not notified that there is a next song when the playlist was finished, so next stayed disabled, although it plays the first song again.
+TEST_F(Mpris2PlayerTest, CanGoNextIsSentWhenPlaylistIsFinished) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+
+  SongList songs;
+  for (int i = 0; i < 2; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  player_->Next();
+  ASSERT_EQ(1, playlist->current_row());
+  EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.contains(u"CanGoNext"_s) && !receiver.properties_.value(u"CanGoNext"_s).toBool() && receiver.properties_.value(u"CanGoPrevious"_s).toBool(); }, 10000));
+  QTest::qWait(100);
+
+  player_->Next();
+  ASSERT_EQ(EngineBase::State::Empty, engine_->state_);
+  EXPECT_TRUE(mpris2_->CanGoNext());
+  EXPECT_FALSE(mpris2_->CanGoPrevious());
+  EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.value(u"CanGoNext"_s).toBool() && !receiver.properties_.value(u"CanGoPrevious"_s).toBool(); }, 10000));
+
+  mpris2_->Next();
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
+  EXPECT_EQ(0, playlist->current_row());
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"

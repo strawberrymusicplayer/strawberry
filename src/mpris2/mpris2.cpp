@@ -205,6 +205,7 @@ void Mpris2::AllPlaylistsLoaded() {
 
 }
 
+// The capabilities are queued, because the player resets the current song and the played songs after the engine is stopped, which decide if there is a next or previous song.
 void Mpris2::EngineStateChanged(EngineBase::State newState) {
 
   if (newState != EngineBase::State::Playing && newState != EngineBase::State::Paused) {
@@ -217,6 +218,8 @@ void Mpris2::EngineStateChanged(EngineBase::State newState) {
   EmitNotification(u"CanPause"_s);
   EmitNotification(u"PlaybackStatus"_s, PlaybackStatus(newState));
   EmitNotification(u"CanSeek"_s, CanSeek(newState));
+
+  QueueCapabilitiesNotification();
 
 }
 
