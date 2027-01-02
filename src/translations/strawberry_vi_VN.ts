@@ -6561,7 +6561,7 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
       <translation>Đăng nhập</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
+      <source>ListenBrainz</source>
       <translation>ListenBrainz</translation>
     </message>
     <message>

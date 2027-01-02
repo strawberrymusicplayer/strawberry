@@ -6566,8 +6566,8 @@ Kas soovid jätkata?</translation>
       <translation>Logi sisse</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation>Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation>ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

@@ -6566,7 +6566,7 @@ Are you sure you want to continue?</source>
       <translation>Logga in</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
+      <source>ListenBrainz</source>
       <translation>ListenBrainz</translation>
     </message>
     <message>

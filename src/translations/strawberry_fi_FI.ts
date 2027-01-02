@@ -6566,8 +6566,8 @@ Haluatko varmasti jatkaa?</translation>
       <translation>Kirjaudu sisään</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation type="unfinished">Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation type="unfinished">ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

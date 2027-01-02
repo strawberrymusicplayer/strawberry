@@ -6566,8 +6566,8 @@ Weet je zeker dat je verder wilt gaan?</translation>
       <translation>Inloggen</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation type="unfinished">Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation type="unfinished">ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

@@ -6565,8 +6565,8 @@ Devam etmek istediğinizden emin misiniz?</translation>
       <translation>Giriş yap</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation>Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation>ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

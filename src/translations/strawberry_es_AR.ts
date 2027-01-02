@@ -6565,8 +6565,8 @@ Are you sure you want to continue?</source>
       <translation>Acceder</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation type="unfinished">Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation type="unfinished">ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

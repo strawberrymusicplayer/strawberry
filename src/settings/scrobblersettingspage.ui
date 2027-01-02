@@ -345,7 +345,7 @@
    <item>
     <widget class="QGroupBox" name="groupbox_listenbrainz">
      <property name="title">
-      <string>Listenbrainz</string>
+      <string>ListenBrainz</string>
      </property>
      <layout class="QVBoxLayout" name="layout_listenbrainz">
       <item>

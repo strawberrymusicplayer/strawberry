@@ -6567,8 +6567,8 @@ másodpercnél hosszabbak, illetve legalább a felükig vagy 4 percig vannak lej
       <translation>Bejelentkezés</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation type="unfinished">Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation type="unfinished">ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

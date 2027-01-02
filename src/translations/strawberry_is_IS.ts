@@ -6566,8 +6566,8 @@ Ertu viss um að þú viljir halda áfram?</translation>
       <translation>Innskráning</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation>Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation>ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

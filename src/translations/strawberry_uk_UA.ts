@@ -6576,8 +6576,8 @@ Are you sure you want to continue?</source>
       <translation>Увійти</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
-      <translation>Listenbrainz</translation>
+      <source>ListenBrainz</source>
+      <translation>ListenBrainz</translation>
     </message>
     <message>
       <source>User token:</source>

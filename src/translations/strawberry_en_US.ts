@@ -6933,7 +6933,7 @@ Are you sure you want to continue?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Listenbrainz</source>
+        <source>ListenBrainz</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

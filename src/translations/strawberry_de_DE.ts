@@ -6566,7 +6566,7 @@ Möchten Sie wirklich fortfahren?</translation>
       <translation>Anmelden</translation>
     </message>
     <message>
-      <source>Listenbrainz</source>
+      <source>ListenBrainz</source>
       <translation>ListenBrainz</translation>
     </message>
     <message>
