@@ -32,6 +32,7 @@
 #include <QIcon>
 #include <QAction>
 
+#include <AppKit/NSCell.h>
 #include <AppKit/NSMenu.h>
 #include <AppKit/NSMenuItem.h>
 
@@ -68,6 +69,11 @@ QString MenuItemText(const QAction *action) {
 
   return menu_item_text;
 
+}
+
+// Returns whether the action has a check mark in the dock menu.
+NSControlStateValue MenuItemState(const QAction *action) {
+  return action->isCheckable() && action->isChecked() ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 }  // namespace
@@ -151,6 +157,7 @@ class MacSystemTrayIconPrivate {
     targets_ << target;
     NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:MenuItemText(action).toNSString() action:@selector(clicked) keyEquivalent:@""] autorelease];
     [item setEnabled:action->isEnabled()];
+    [item setState:MenuItemState(action)];
     [item setTarget:target];
     actions_[action] = item;
     return item;
@@ -185,8 +192,9 @@ class MacSystemTrayIconPrivate {
 
   void ActionChanged(QAction *action) {
     NSMenuItem *item = actions_[action];
-    // The text is changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
+    // The text and check mark are changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
     [item setTitle:MenuItemText(action).toNSString()];
+    [item setState:MenuItemState(action)];
   }
 
   void ShowNowPlaying(const QString &artist, const QString &title) {
