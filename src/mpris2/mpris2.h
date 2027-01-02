@@ -248,6 +248,7 @@ class Mpris2 : public QObject {
   SharedPtr<PlaylistItem> current_playlist_item() const;
   QUuid current_playlist_item_uuid() const;
   QDBusObjectPath current_track_id(const QUuid &current_row) const;
+  QList<QUuid> TrackListUuids() const;
 
   bool CanPlay(const EngineBase::State state) const;
   bool CanSeek(EngineBase::State state) const;

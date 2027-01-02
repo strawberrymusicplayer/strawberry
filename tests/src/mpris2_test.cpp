@@ -1016,6 +1016,46 @@ TEST_F(Mpris2PlayerTest, CanGoNextIsSentWhenPlayableSongsChange) {
 
 }
 
+// Regression test: changed metadata was sent for all songs in the playlist, although clients only have the tracks around the current song.
+TEST_F(Mpris2PlayerTest, TrackMetadataChangedIsOnlySentForTracksInTrackList) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  SongList songs;
+  for (int i = 0; i < 100; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+  player_->PlayAt(50, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  const Track_Ids tracks = mpris2_->Tracks();
+  ASSERT_EQ(40, tracks.count());
+
+  Track_Ids changed_tracks;
+  QStringList changed_titles;
+  QObject::connect(&*mpris2_, &Mpris2::TrackMetadataChanged, &*mpris2_, [&changed_tracks, &changed_titles](const QDBusObjectPath &track_id, const QVariantMap &metadata) {
+    changed_tracks << track_id;
+    changed_titles << metadata.value(u"xesam:title"_s).toString();
+  });
+  QStringList expected_titles;
+  for (int i = 0; i < 100; ++i) {
+    const PlaylistItemPtr item = playlist->item_at(i);
+    Song song = item->OriginalMetadata();
+    song.set_title(u"New %1"_s.arg(i));
+    playlist->UpdateItemMetadata(item, song, false);
+    if (i >= 30 && i < 70) expected_titles << song.title();
+  }
+  EXPECT_EQ(tracks, changed_tracks);
+  EXPECT_EQ(expected_titles, changed_titles);
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"

@@ -553,6 +553,7 @@ void Mpris2::PlaylistItemsRemoved(const int playlist_id, const QList<QUuid> &tra
 }
 
 // The next and previous songs can depend on the metadata, like when only songs in the same album or songs matching a search are played.
+// Clients only have the tracks in the track list, and the whole playlist can change at once, so the other tracks are not sent.
 void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &track_id) {
 
   if (track_id.isNull() || !playlist_manager_->active() || playlist_manager_->active_id() != playlist_id) {
@@ -560,6 +561,8 @@ void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &tra
   }
 
   QueueCapabilitiesNotification();
+
+  if (!TrackListUuids().contains(track_id)) return;
 
   const QDBusObjectPath track_path = current_track_id(track_id);
   const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
@@ -796,25 +799,32 @@ void Mpris2::OpenUri(const QString &uri) {
 
 }
 
+// The track list only has the tracks around the current song.
+QList<QUuid> Mpris2::TrackListUuids() const {
+
+  const Playlist *playlist = playlist_manager_->active();
+  if (!playlist) return QList<QUuid>();
+
+  const int first_row = std::max(0, playlist->current_row() - kTracksSubsetCount);
+  const int end_row = std::min(playlist->rowCount(), playlist->current_row() + kTracksSubsetCount);
+
+  QList<QUuid> uuids;
+  uuids.reserve(std::max(0, end_row - first_row));
+  for (int row = first_row; row < end_row; ++row) {
+    uuids << playlist->item_at(row)->uuid();
+  }
+
+  return uuids;
+
+}
+
 Track_Ids Mpris2::Tracks() const {
 
-  if (!playlist_manager_->active() || playlist_manager_->active()->rowCount() == 0) {
-    return Track_Ids();
-  }
-
+  const QList<QUuid> uuids = TrackListUuids();
   Track_Ids track_ids;
-  int current_row = playlist_manager_->active()->current_row() - kTracksSubsetCount;
-  int last_row = playlist_manager_->active()->current_row() + kTracksSubsetCount;
-
-  if (current_row < 0) {
-    current_row = 0;
-  }
-  if (last_row >= playlist_manager_->active()->rowCount()) {
-    last_row = playlist_manager_->active()->rowCount();
-  }
-  for (; current_row < last_row; ++current_row) {
-    const PlaylistItemPtr playlist_item = playlist_manager_->active()->item_at(current_row);
-    track_ids << current_track_id(playlist_item->uuid());
+  track_ids.reserve(uuids.count());
+  for (const QUuid &uuid : uuids) {
+    track_ids << current_track_id(uuid);
   }
 
   return track_ids;
