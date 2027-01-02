@@ -21,6 +21,8 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QObject>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -191,7 +193,7 @@ qreal QtSystemTrayIcon::MaxDevicePixelRatio() {
   qreal device_pixel_ratio = 1.0;
   const QList<QScreen*> screens = QGuiApplication::screens();
   for (const QScreen *screen : screens) {
-    device_pixel_ratio = qMax(device_pixel_ratio, screen->devicePixelRatio());
+    device_pixel_ratio = std::max(device_pixel_ratio, screen->devicePixelRatio());
   }
 
   return device_pixel_ratio;

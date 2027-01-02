@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "gtest_include.h"
@@ -273,7 +274,7 @@ TEST_F(OSDPrettyTest, StaysTransparentUnderMouseWhileFading) {
   osd_->hide();
   qreal highest_opacity = 0.0;
   ASSERT_TRUE(WaitFor([this, &highest_opacity]() {
-    highest_opacity = qMax(highest_opacity, Opacity());
+    highest_opacity = std::max(highest_opacity, Opacity());
     return !osd_->isVisible();
   }));
   EXPECT_LE(highest_opacity, kMaximumHoverOpacity);
