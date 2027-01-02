@@ -91,7 +91,7 @@ class SettingsPage : public QWidget {
   QList<QPair<QGroupBox*, bool>> groupboxes_;
   QList<QPair<QCheckBox*, Qt::CheckState>> checkboxes_;
   QList<QPair<QRadioButton*, bool>> radiobuttons_;
-  QList<QPair<QComboBox*, QString>> comboboxes_;
+  QList<QPair<QComboBox*, QPair<int, QString>>> comboboxes_;
   QList<QPair<QSpinBox*, int>> spinboxes_;
   QList<QPair<QDoubleSpinBox*, double>> double_spinboxes_;
   QList<QPair<QSlider*, int>> sliders_;
