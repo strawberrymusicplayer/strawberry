@@ -71,6 +71,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
       system_palette_(appearance->system_palette()),
       original_dark_mode_(false),
       original_use_custom_color_set_(false),
+      disabled_dark_mode_(false),
+      disabled_use_custom_color_set_(false),
       background_image_type_(BackgroundImageType::Default) {
 
   ui_->setupUi(this);
@@ -138,6 +140,9 @@ void AppearanceSettingsPage::Load() {
 
   // Disconnect while loading so intermediate combobox signals don't trigger StyleChanged before colors are ready.
   QObject::disconnect(ui_->combobox_style, &QComboBox::currentIndexChanged, this, &AppearanceSettingsPage::StyleChanged);
+
+  disabled_dark_mode_ = false;
+  disabled_use_custom_color_set_ = false;
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -417,6 +422,7 @@ void AppearanceSettingsPage::SetStyle(const int index, const bool apply) {
 
 }
 
+// Dark mode and the custom color set are turned off for styles which don't support them, and restored when a style which supports them is selected again.
 void AppearanceSettingsPage::SetStyle(const QString &new_style, const bool apply) {
 
   QString current_style = QApplication::style() ? QApplication::style()->objectName() : QString();
@@ -431,11 +437,25 @@ void AppearanceSettingsPage::SetStyle(const QString &new_style, const bool apply
   const bool custom_palette_colors_support = Utilities::StyleHasCustomPaletteColorsSupport(style_for_caps);
   const bool dark_mode_support = Utilities::StyleHasDarkModeSupport(style_for_caps);
 
-  if (!dark_mode_support && ui_->checkbox_dark_mode->isChecked()) {
+  if (dark_mode_support) {
+    if (disabled_dark_mode_) {
+      disabled_dark_mode_ = false;
+      ui_->checkbox_dark_mode->setChecked(true);
+    }
+  }
+  else if (ui_->checkbox_dark_mode->isChecked()) {
+    disabled_dark_mode_ = true;
     ui_->checkbox_dark_mode->setChecked(false);
   }
 
-  if (!custom_palette_colors_support && !ui_->use_system_color_set->isChecked()) {
+  if (custom_palette_colors_support) {
+    if (disabled_use_custom_color_set_) {
+      disabled_use_custom_color_set_ = false;
+      ui_->use_custom_color_set->setChecked(true);
+    }
+  }
+  else if (!ui_->use_system_color_set->isChecked()) {
+    disabled_use_custom_color_set_ = true;
     ui_->use_system_color_set->setChecked(true);
   }
 

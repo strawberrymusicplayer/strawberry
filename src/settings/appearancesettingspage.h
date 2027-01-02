@@ -90,6 +90,8 @@ class AppearanceSettingsPage : public SettingsPage {
   QPalette system_palette_;
   bool original_dark_mode_;
   bool original_use_custom_color_set_;
+  bool disabled_dark_mode_;
+  bool disabled_use_custom_color_set_;
   QMap<QPalette::ColorRole, QColor> original_colors_;
   QMap<QPalette::ColorRole, QColor> current_colors_;
   QMap<QPalette::ColorRole, QPointer<QPushButton>> color_selectors_;

@@ -26,8 +26,10 @@
 #include <QApplication>
 #include <QString>
 #include <QColor>
+#include <QComboBox>
 #include <QPalette>
 #include <QStyle>
+#include <QStyleFactory>
 #include <QCheckBox>
 #include <QPushButton>
 #include <QRadioButton>
@@ -84,6 +86,23 @@ class AppearanceSettingsPageTest : public ::testing::Test {
     s.endGroup();
     appearance_->LoadCustomPaletteColors();
     ASSERT_EQ(dark_window_color_, QApplication::palette().color(QPalette::Window));
+  }
+
+  // Selects the style of the platform which doesn't support custom colors, it's not always available, so Fusion is used with its name.
+  static void SelectStyleWithoutCustomColors(QComboBox *combobox_style) {
+#if defined(Q_OS_WIN32)
+    const QString style_name = u"windows"_s;
+#elif defined(Q_OS_MACOS)
+    const QString style_name = u"macos"_s;
+#else
+    const QString style_name = u"breeze"_s;
+#endif
+    QStyle *style = QStyleFactory::create(u"Fusion"_s);
+    ASSERT_NE(nullptr, style);
+    style->setObjectName(style_name);
+    QApplication::setStyle(style);
+    combobox_style->addItem(style_name, style_name);
+    combobox_style->setCurrentIndex(combobox_style->count() - 1);
   }
 
   static void ResetColors(AppearanceSettingsPage *page) {
@@ -241,6 +260,62 @@ TEST_F(AppearanceSettingsPageTest, DoNotCutIsOnlyEnabledWithStretchAndKeepAspect
     page.Load();
     EXPECT_EQ(keep_aspect_ratio, checkbox_do_not_cut->isEnabled());
   }
+
+}
+
+// Regression test: the custom color set was deselected when a style without support for custom colors was selected, and not selected again with the previous style, so saving removed the custom colors.
+TEST_F(AppearanceSettingsPageTest, CustomColorsAreRestoredAfterStyleWithoutCustomColors) {
+
+  StartWithDarkColors();
+  if (HasFatalFailure()) return;
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  ASSERT_TRUE(UseCustomColorSetChecked(&page));
+  QComboBox *combobox_style = page.findChild<QComboBox*>(u"combobox_style"_s);
+  ASSERT_NE(nullptr, combobox_style);
+  const int style_index = combobox_style->currentIndex();
+
+  SelectStyleWithoutCustomColors(combobox_style);
+  if (HasFatalFailure()) return;
+  EXPECT_FALSE(UseCustomColorSetChecked(&page));
+
+  combobox_style->setCurrentIndex(style_index);
+  EXPECT_TRUE(UseCustomColorSetChecked(&page));
+  EXPECT_EQ(dark_window_color_, QApplication::palette().color(QPalette::Window));
+
+  page.set_changed();
+  page.Accept();
+  Settings s;
+  s.beginGroup(QLatin1String(AppearanceSettings::kSettingsGroup));
+  EXPECT_TRUE(s.value(QLatin1String(AppearanceSettings::kUseCustomColorSet)).toBool());
+  for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
+    EXPECT_EQ(Appearance::DarkColors().value(color_role.role), s.value(color_role.settings_key).value<QColor>());
+  }
+  s.endGroup();
+
+}
+
+// The custom color set selected before the dialog was cancelled is not selected when the style is changed after the settings are loaded again.
+TEST_F(AppearanceSettingsPageTest, CancelledCustomColorsAreNotRestoredWithStyle) {
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  QComboBox *combobox_style = page.findChild<QComboBox*>(u"combobox_style"_s);
+  ASSERT_NE(nullptr, combobox_style);
+  const int style_index = combobox_style->currentIndex();
+
+  SelectDarkColors(&page);
+  if (HasFatalFailure()) return;
+  SelectStyleWithoutCustomColors(combobox_style);
+  if (HasFatalFailure()) return;
+  page.Reject();
+  page.Load();
+  ASSERT_EQ(style_index, combobox_style->currentIndex());
+
+  SelectStyleWithoutCustomColors(combobox_style);
+  if (HasFatalFailure()) return;
+  combobox_style->setCurrentIndex(style_index);
+  EXPECT_FALSE(UseCustomColorSetChecked(&page));
+  EXPECT_EQ(system_window_color_, QApplication::palette().color(QPalette::Window));
 
 }
 
