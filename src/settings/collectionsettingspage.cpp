@@ -77,7 +77,8 @@ CollectionSettingsPage::CollectionSettingsPage(SettingsDialog *dialog,
       collection_model_(collection_model),
       collectionsettings_directory_model_(new CollectionSettingsDirectoryModel(this)),
       collection_directory_model_(collection_directory_model),
-      initialized_model_(false) {
+      initialized_model_(false),
+      mark_songs_unavailable_(kDefaultMarkSongsUnavailable) {
 
   ui_->setupUi(this);
   ui_->list->setItemDelegate(new NativeSeparatorsDelegate(this));
@@ -150,7 +151,8 @@ void CollectionSettingsPage::Load() {
   ui_->startup_scan->setChecked(s.value(kStartupScan, kDefaultStartupScan).toBool());
   ui_->monitor->setChecked(s.value(kMonitor, kDefaultMonitor).toBool());
   ui_->song_tracking->setChecked(s.value(kSongTracking, kDefaultSongTracking).toBool());
-  ui_->mark_songs_unavailable->setChecked(ui_->song_tracking->isChecked() ? true : s.value(kMarkSongsUnavailable, kDefaultMarkSongsUnavailable).toBool());
+  mark_songs_unavailable_ = s.value(kMarkSongsUnavailable, kDefaultMarkSongsUnavailable).toBool();
+  ui_->mark_songs_unavailable->setChecked(ui_->song_tracking->isChecked() || mark_songs_unavailable_);
   ui_->song_ebur128_loudness_analysis->setChecked(s.value(kSongENUR128LoudnessAnalysis, kDefaultSongENUR128LoudnessAnalysis).toBool());
   ui_->expire_unavailable_songs_days->setValue(s.value(kExpireUnavailableSongs, kDefaultExpireUnavailableSongs).toInt());
 
@@ -201,7 +203,7 @@ void CollectionSettingsPage::Save() {
   s.setValue(kStartupScan, ui_->startup_scan->isChecked());
   s.setValue(kMonitor, ui_->monitor->isChecked());
   s.setValue(kSongTracking, ui_->song_tracking->isChecked());
-  s.setValue(kMarkSongsUnavailable, ui_->song_tracking->isChecked() ? true : ui_->mark_songs_unavailable->isChecked());
+  s.setValue(kMarkSongsUnavailable, ui_->song_tracking->isChecked() ? mark_songs_unavailable_ : ui_->mark_songs_unavailable->isChecked());
   s.setValue(kSongENUR128LoudnessAnalysis, ui_->song_ebur128_loudness_analysis->isChecked());
   s.setValue(kExpireUnavailableSongs, ui_->expire_unavailable_songs_days->value());
 
@@ -246,6 +248,17 @@ void CollectionSettingsPage::Save() {
 
 }
 
+// The option for marking songs unavailable can be changed without a visible change, when song tracking is turned off and on again.
+bool CollectionSettingsPage::IsChanged() const {
+
+  if (!ui_->song_tracking->isChecked()) return false;
+
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  return s.value(kMarkSongsUnavailable, kDefaultMarkSongsUnavailable).toBool() != mark_songs_unavailable_;
+
+}
+
 void CollectionSettingsPage::AddDirectory() {
 
   Settings s;
@@ -282,11 +295,16 @@ void CollectionSettingsPage::CurrentRowChanged(const QModelIndex &idx) {
   ui_->remove_directory->setEnabled(idx.isValid());
 }
 
+// Songs are always marked unavailable with song tracking, the option is remembered, so it's restored when song tracking is turned off again.
 void CollectionSettingsPage::SongTrackingToggled() {
 
   ui_->mark_songs_unavailable->setEnabled(!ui_->song_tracking->isChecked());
   if (ui_->song_tracking->isChecked()) {
+    mark_songs_unavailable_ = ui_->mark_songs_unavailable->isChecked();
     ui_->mark_songs_unavailable->setChecked(true);
+  }
+  else {
+    ui_->mark_songs_unavailable->setChecked(mark_songs_unavailable_);
   }
 
 }

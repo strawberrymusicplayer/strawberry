@@ -48,6 +48,7 @@ class CollectionSettingsPage : public SettingsPage {
   explicit CollectionSettingsPage(SettingsDialog *dialog, const SharedPtr<CollectionManager> collection, const SharedPtr<CollectionBackend> collection_backend, CollectionModel *collection_model, CollectionDirectoryModel *collection_directory_model, QWidget *parent = nullptr);
   ~CollectionSettingsPage() override;
 
+  bool IsChanged() const override;
   void Load() override;
   void Save() override;
 
@@ -79,6 +80,7 @@ class CollectionSettingsPage : public SettingsPage {
   CollectionSettingsDirectoryModel *collectionsettings_directory_model_;
   CollectionDirectoryModel *collection_directory_model_;
   bool initialized_model_;
+  bool mark_songs_unavailable_;
 };
 
 #endif  // COLLECTIONSETTINGSPAGE_H

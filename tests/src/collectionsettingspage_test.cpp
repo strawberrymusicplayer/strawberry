@@ -257,4 +257,45 @@ TEST_F(CollectionSettingsPageTest, DirectoryIsOnlyListedOnce) {
 
 }
 
+#ifdef HAVE_SONGTRACKING
+// Regression test: turning on song tracking also turns on marking songs unavailable, which stayed on when song tracking was turned off again, also after the settings were saved.
+TEST_F(CollectionSettingsPageTest, MarkSongsUnavailableIsRestoredAfterSongTracking) {
+
+  QCheckBox *song_tracking = page_->findChild<QCheckBox*>(u"song_tracking"_s);
+  QCheckBox *mark_songs_unavailable = page_->findChild<QCheckBox*>(u"mark_songs_unavailable"_s);
+  ASSERT_NE(nullptr, song_tracking);
+  ASSERT_NE(nullptr, mark_songs_unavailable);
+
+  for (const bool checked : { false, true }) {
+    page_->Load();
+    song_tracking->setChecked(false);
+    mark_songs_unavailable->setChecked(checked);
+
+    song_tracking->setChecked(true);
+    EXPECT_TRUE(mark_songs_unavailable->isChecked());
+    EXPECT_FALSE(mark_songs_unavailable->isEnabled());
+    song_tracking->setChecked(false);
+    EXPECT_EQ(checked, mark_songs_unavailable->isChecked());
+    EXPECT_TRUE(mark_songs_unavailable->isEnabled());
+
+    // Saved with song tracking on, and turned off after the settings are loaded again.
+    song_tracking->setChecked(true);
+    page_->Accept();
+    page_->Load();
+    EXPECT_TRUE(song_tracking->isChecked());
+    EXPECT_TRUE(mark_songs_unavailable->isChecked());
+    EXPECT_FALSE(mark_songs_unavailable->isEnabled());
+    song_tracking->setChecked(false);
+    EXPECT_EQ(checked, mark_songs_unavailable->isChecked());
+
+    // Turning it off is cancelled.
+    page_->Reject();
+    page_->Load();
+    EXPECT_TRUE(mark_songs_unavailable->isChecked());
+    EXPECT_FALSE(mark_songs_unavailable->isEnabled());
+  }
+
+}
+#endif  // HAVE_SONGTRACKING
+
 }  // namespace
