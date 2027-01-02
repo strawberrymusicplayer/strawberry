@@ -32,15 +32,19 @@
 #include <QTest>
 #include <QObject>
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingReply>
 #include <QThread>
 #include <QTemporaryDir>
 #include <QList>
 #include <QVariantMap>
+#include <QMap>
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QDateTime>
 #include <QUrl>
+#include <QXmlStreamReader>
 
 #include "includes/shared_ptr.h"
 #include "includes/scoped_ptr.h"
@@ -914,6 +918,38 @@ TEST_F(Mpris2PlayerTest, GoToSkipsPlayingTrack) {
   EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
   ASSERT_EQ(1, spy_skipped.count());
   EXPECT_EQ(playing_item, spy_skipped.first().first().value<PlaylistItemPtr>());
+
+}
+
+// The position is not notified when it changes, and the tracks are only notified as changed without the new value, so clients must not keep the value they have.
+TEST_F(Mpris2PlayerTest, PropertiesWithoutChangedValueAreAnnotated) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  const QDBusPendingReply<QString> reply = receiver.connection_.asyncCall(QDBusMessage::createMethodCall(u"org.mpris.MediaPlayer2.strawberry"_s, u"/org/mpris/MediaPlayer2"_s, u"org.freedesktop.DBus.Introspectable"_s, u"Introspect"_s));
+  ASSERT_TRUE(QTest::qWaitFor([&reply]() { return reply.isFinished(); }, 10000));
+  ASSERT_TRUE(reply.isValid());
+
+  QMap<QString, QString> annotations;
+  QString property_name;
+  QXmlStreamReader reader(reply.value());
+  while (!reader.atEnd()) {
+    if (reader.readNext() != QXmlStreamReader::StartElement) continue;
+    if (reader.name() == "property"_L1) {
+      property_name = reader.attributes().value("name"_L1).toString();
+    }
+    else if (reader.name() == "annotation"_L1 && reader.attributes().value("name"_L1) == "org.freedesktop.DBus.Property.EmitsChangedSignal"_L1) {
+      annotations.insert(property_name, reader.attributes().value("value"_L1).toString());
+    }
+  }
+  EXPECT_FALSE(reader.hasError());
+
+  const QMap<QString, QString> expected_annotations = {{u"CanControl"_s, u"false"_s}, {u"Position"_s, u"false"_s}, {u"Tracks"_s, u"invalidates"_s}};
+  EXPECT_EQ(expected_annotations, annotations);
 
 }
 
