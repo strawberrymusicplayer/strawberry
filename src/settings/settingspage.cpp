@@ -29,6 +29,7 @@
 #include <QSlider>
 #include <QLineEdit>
 #include <QShowEvent>
+#include <QMessageBox>
 
 #include "core/logging.h"
 #include "settings.h"
@@ -234,6 +235,15 @@ void SettingsPage::ComboBoxLoadFromSettings(const Settings &s, QComboBox *combob
   int i = combobox->findData(value);
   if (i == -1) i = combobox->findData(default_value);
   combobox->setCurrentIndex(i);
+
+}
+
+// The error can have text from a server or the web browser, so it's always shown as plain text, otherwise HTML tags in it could be used to show links.
+void SettingsPage::ShowError(const QString &title, const QString &error) {
+
+  QMessageBox messagebox(QMessageBox::Warning, title, error, QMessageBox::Ok, this);
+  messagebox.setTextFormat(Qt::PlainText);
+  messagebox.exec();
 
 }
 

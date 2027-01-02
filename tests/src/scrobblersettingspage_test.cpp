@@ -31,11 +31,13 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariant>
 #include <QWidget>
 
 #include "test_utils.h"
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "settings/settings.h"
 #include "constants/lastfmsettings.h"
@@ -267,6 +269,22 @@ TEST_F(ScrobblerSettingsPageTest, ScrobblingToggledOutsideThePageIsKept) {
   page_->Apply();
   EXPECT_FALSE(scrobbler_->enabled());
   EXPECT_FALSE(scrobbler_->offline());
+
+}
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(ScrobblerSettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  page_->show();
+  ASSERT_NO_FATAL_FAILURE(Login(u"button_lastfm_login"_s));
+  ASSERT_NO_FATAL_FAILURE(Login(u"button_listenbrainz_login"_s));
+
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT lastfm_scrobbler_->AuthenticationComplete(false, error);
+  Q_EMIT listenbrainz_scrobbler_->AuthenticationComplete(false, error);
+  EXPECT_EQ(QStringList() << error << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText << Qt::PlainText, messagebox_reader.text_formats());
 
 }
 

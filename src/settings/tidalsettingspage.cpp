@@ -234,7 +234,7 @@ void TidalSettingsPage::LoginSuccess() {
 void TidalSettingsPage::LoginFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
-  QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
+  ShowError(tr("Authentication failed"), failure_reason);
   ui_->button_login->setEnabled(service_running());
 
 }

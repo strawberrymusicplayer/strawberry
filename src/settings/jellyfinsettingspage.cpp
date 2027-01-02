@@ -390,8 +390,6 @@ void JellyfinSettingsPage::TestFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
 
-  QMessageBox messagebox(QMessageBox::Warning, tr("Test failed!"), failure_reason, QMessageBox::Ok, this);
-  messagebox.setTextFormat(Qt::PlainText);
-  messagebox.exec();
+  ShowError(tr("Test failed!"), failure_reason);
 
 }

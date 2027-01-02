@@ -80,6 +80,7 @@ class SettingsPage : public QWidget {
  protected:
   bool IsWidgetChanged(const QWidget *widget) const;
   void SaveSharedCheckBox(Settings &s, const QString &key, QCheckBox *checkbox) const;
+  void ShowError(const QString &title, const QString &error);
   bool eventFilter(QObject *obj, QEvent *e) override;
 
  Q_SIGNALS:

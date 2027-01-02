@@ -21,7 +21,6 @@
 #include "ui_scrobblersettingspage.h"
 
 #include <QObject>
-#include <QMessageBox>
 #include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -254,7 +253,7 @@ void ScrobblerSettingsPage::LastFM_AuthenticationComplete(const bool success, co
   lastfm_waiting_for_auth_ = false;
 
   if (!success && !error.isEmpty() && window()->isVisible()) {
-    QMessageBox::warning(this, u"Authentication failed"_s, error);
+    ShowError(u"Authentication failed"_s, error);
   }
 
   LastFM_RefreshControls(success);
@@ -295,7 +294,7 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
   listenbrainz_waiting_for_auth_ = false;
 
   if (!success && window()->isVisible()) {
-    QMessageBox::warning(this, u"Authentication failed"_s, error);
+    ShowError(u"Authentication failed"_s, error);
   }
 
   ListenBrainz_RefreshControls(success);

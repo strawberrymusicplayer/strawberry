@@ -35,7 +35,6 @@
 #include <QPushButton>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QMessageBox>
 
 #include "settings.h"
 #include "settingsdialog.h"
@@ -488,7 +487,7 @@ void CoversSettingsPage::AuthenticationFailure(const QString &error) {
 
   if (!isVisible() || !ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
-  QMessageBox::warning(this, tr("Authentication failed"), error);
+  ShowError(tr("Authentication failed"), error);
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
   ui_->button_authenticate->setEnabled(true);
