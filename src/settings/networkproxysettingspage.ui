@@ -79,6 +79,9 @@
         </item>
         <item>
          <widget class="QSpinBox" name="proxy_port">
+          <property name="minimum">
+           <number>1</number>
+          </property>
           <property name="maximum">
            <number>65535</number>
           </property>

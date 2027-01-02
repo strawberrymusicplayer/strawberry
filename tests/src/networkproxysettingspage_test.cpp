@@ -21,8 +21,10 @@
 
 #include "gtest_include.h"
 
+#include <QVariant>
 #include <QString>
 #include <QGroupBox>
+#include <QSpinBox>
 
 #include "settings/settings.h"
 #include "constants/networkproxysettings.h"
@@ -49,6 +51,19 @@ class NetworkProxySettingsPageTest : public ::testing::TestWithParam<bool> {
     s.beginGroup(NetworkProxySettings::kSettingsGroup);
     s.setValue(NetworkProxySettings::kUseAuthentication, use_authentication);
     s.endGroup();
+  }
+
+  static void SetPort(const int port) {
+    Settings s;
+    s.beginGroup(NetworkProxySettings::kSettingsGroup);
+    s.setValue(NetworkProxySettings::kPort, port);
+    s.endGroup();
+  }
+
+  static QVariant SavedPort() {
+    Settings s;
+    s.beginGroup(NetworkProxySettings::kSettingsGroup);
+    return s.value(NetworkProxySettings::kPort);
   }
 
   static bool SavedUseAuthentication() {
@@ -86,12 +101,64 @@ TEST_P(NetworkProxySettingsPageTest, UnchangedUseAuthenticationIsNotSaved) {
 
   const bool use_authentication = GetParam();
   SetUseAuthentication(use_authentication);
+  SetPort(8080);
 
   NetworkProxySettingsPage page(nullptr);
   page.Load();
   SetUseAuthentication(!use_authentication);
   page.Apply();
   EXPECT_EQ(!use_authentication, SavedUseAuthentication());
+
+}
+
+// Regression test: the default port was not used when loading the settings, so port 0 was shown, and saved the first time the settings were saved.
+TEST_F(NetworkProxySettingsPageTest, DefaultPortIsShownAndSaved) {
+
+  NetworkProxySettingsPage page(nullptr);
+  page.Load();
+  QSpinBox *proxy_port = page.findChild<QSpinBox*>(u"proxy_port"_s);
+  ASSERT_NE(nullptr, proxy_port);
+  EXPECT_EQ(8080, proxy_port->value());
+
+  page.Apply();
+  EXPECT_EQ(8080, SavedPort().toInt());
+
+}
+
+// Port 0 saved by previous versions is replaced with the default port the next time the settings are saved.
+TEST_F(NetworkProxySettingsPageTest, SavedPortZeroIsReplaced) {
+
+  SetPort(0);
+
+  NetworkProxySettingsPage page(nullptr);
+  page.Load();
+  QSpinBox *proxy_port = page.findChild<QSpinBox*>(u"proxy_port"_s);
+  ASSERT_NE(nullptr, proxy_port);
+  EXPECT_EQ(8080, proxy_port->value());
+
+  page.Apply();
+  EXPECT_EQ(8080, SavedPort().toInt());
+
+}
+
+TEST_F(NetworkProxySettingsPageTest, SavedPortIsKept) {
+
+  SetPort(3128);
+
+  NetworkProxySettingsPage page(nullptr);
+  page.Load();
+  QSpinBox *proxy_port = page.findChild<QSpinBox*>(u"proxy_port"_s);
+  ASSERT_NE(nullptr, proxy_port);
+  EXPECT_EQ(3128, proxy_port->value());
+
+  // Nothing is changed, so the settings are not saved.
+  SetPort(3129);
+  page.Apply();
+  EXPECT_EQ(3129, SavedPort().toInt());
+
+  // Port 0 can't be entered.
+  proxy_port->setValue(0);
+  EXPECT_EQ(1, proxy_port->value());
 
 }
 
