@@ -99,6 +99,10 @@ class PlaylistManager : public PlaylistManagerInterface {
   PlaylistParser *parser() const override { return parser_; }
   PlaylistContainer *playlist_container() const override { return playlist_container_; }
 
+  void ShuffleCurrent(const PlaylistSequence::ShuffleMode shuffle_mode) override;
+
+  // Saves the changes of the playlists waiting to be saved, before the playlist backend exits.
+  // Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved, and the playlists being saved to files are written.
   void SavePendingPlaylistsAsync();
 
   void LoadSongs(const int id, const std::function<void(const bool success, const SongList &songs)> &finished);
@@ -131,6 +135,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   void SetCurrentOrOpen(const int id);
 
   void ClearCurrent() override;
+  // TODO : this method is only used for external unit tests : the version with parameter is the one that is used.
   void ShuffleCurrent() override;
   void RemoveDuplicatesCurrent() override;
   void RemoveUnavailableCurrent() override;
