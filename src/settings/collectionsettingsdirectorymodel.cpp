@@ -34,6 +34,8 @@ CollectionSettingsDirectoryModel::CollectionSettingsDirectoryModel(QObject *pare
 
 void CollectionSettingsDirectoryModel::AddDirectory(const QString &path) {
 
+  if (paths_.contains(path)) return;
+
   QStandardItem *item = new QStandardItem(path);
   item->setIcon(dir_icon_);
   appendRow(item);

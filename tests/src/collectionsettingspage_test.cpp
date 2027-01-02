@@ -224,4 +224,37 @@ TEST_F(CollectionSettingsPageTest, AddedDirectoryIsSavedAndCancelledRemovalIsNot
 
 }
 
+// Regression test: a directory added twice had two rows, removing one of them removed the directory and its songs from the collection, while the other row was still shown.
+TEST_F(CollectionSettingsPageTest, DirectoryIsOnlyListedOnce) {
+
+  backend_->AddDirectory(u"/tmp/a"_s);
+  backend_->AddDirectory(u"/tmp/b"_s);
+  page_->Load();
+
+  QListView *list = page_->findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, list);
+  CollectionSettingsDirectoryModel *settings_directory_model = qobject_cast<CollectionSettingsDirectoryModel*>(list->model());
+  ASSERT_NE(nullptr, settings_directory_model);
+
+  settings_directory_model->AddDirectory(u"/tmp/a"_s);
+  EXPECT_EQ(2, settings_directory_model->rowCount());
+  EXPECT_EQ(QStringList() << u"/tmp/a"_s << u"/tmp/b"_s, settings_directory_model->paths());
+
+  // The directories shown are the directories in the collection after saving.
+  settings_directory_model->RemoveDirectory(settings_directory_model->index(settings_directory_model->rowCount() - 1, 0));
+  QStringList paths_shown;
+  for (int row = 0; row < settings_directory_model->rowCount(); ++row) {
+    paths_shown << settings_directory_model->index(row, 0).data().toString();
+  }
+  page_->set_changed();
+  page_->Accept();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(paths_shown, directory_model_->paths());
+
+  // A removed directory can be added again.
+  settings_directory_model->AddDirectory(u"/tmp/b"_s);
+  EXPECT_EQ(2, settings_directory_model->rowCount());
+
+}
+
 }  // namespace
