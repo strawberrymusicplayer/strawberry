@@ -49,7 +49,6 @@ OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
       tray_icon_(tray_icon),
       pretty_popup_(new OSDPretty(OSDPretty::Mode::Popup)),
       timeout_msec_(OSDSettings::kDefaultTimeout),
-      configured_type_(OSDSettings::kDefaultType),
       type_(OSDSettings::kDefaultType),
       show_on_volume_change_(OSDSettings::kDefaultShowOnVolumeChange),
       show_art_(OSDSettings::kDefaultShowArt),
@@ -70,7 +69,7 @@ void OSDBase::ReloadSettings() {
 
   Settings s;
   s.beginGroup(OSDSettings::kSettingsGroup);
-  configured_type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
+  type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
   timeout_msec_ = s.value(OSDSettings::kTimeout, OSDSettings::kDefaultTimeout).toInt();
   show_on_volume_change_ = s.value(OSDSettings::kShowOnVolumeChange, OSDSettings::kDefaultShowOnVolumeChange).toBool();
   show_art_ = s.value(OSDSettings::kShowArt, OSDSettings::kDefaultShowArt).toBool();
@@ -83,14 +82,8 @@ void OSDBase::ReloadSettings() {
   custom_text2_ = s.value(OSDSettings::kCustomText2).toString();
   s.endGroup();
 
-  UpdateType();
-
   ReloadPrettyOSDSettings();
 
-}
-
-void OSDBase::UpdateType() {
-  type_ = IsTypeSupported(configured_type_) ? configured_type_ : GetSupportedType();
 }
 
 OSDSettings::Type OSDBase::GetSupportedType() const {
@@ -444,6 +437,7 @@ void OSDBase::ShowPreview(const OSDSettings::Type type, const QString &line1, co
 }
 
 // Returns the type of notification the next message is shown with, which is used to escape the message for it.
+// What is supported can change while running, like when the system tray or the notification server is started later, so it's checked for each message.
 OSDSettings::Type OSDBase::ShownType() const {
 
   // The pretty OSD is shown in toggle mode, which is only set when it's supported.
@@ -456,7 +450,7 @@ OSDSettings::Type OSDBase::ShownType() const {
     return SupportsOSDPretty() ? OSDSettings::Type::Pretty : GetSupportedType();
   }
 
-  return type_;
+  return IsTypeSupported(type_) ? type_ : GetSupportedType();
 
 }
 
@@ -517,8 +511,9 @@ bool OSDBase::SupportsNativeNotifications() const {
 
 }
 
+// The system tray only shows messages for a visible icon.
 bool OSDBase::SupportsTrayPopups() const {
-  return tray_icon_->IsSystemTrayAvailable();
+  return tray_icon_ && tray_icon_->isVisible() && tray_icon_->IsSystemTrayAvailable();
 }
 
 bool OSDBase::SupportsOSDPretty() const {

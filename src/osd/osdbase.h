@@ -76,9 +76,6 @@ class OSDBase : public QObject {
 
   void AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image);
 
- protected:
-  void UpdateType();
-
  private:
   enum class MessageType {
     Summary,
@@ -98,7 +95,6 @@ class OSDBase : public QObject {
   OSDPretty *pretty_popup_;
 
   int timeout_msec_;
-  OSDSettings::Type configured_type_;
   OSDSettings::Type type_;
   bool show_on_volume_change_;
   bool show_art_;

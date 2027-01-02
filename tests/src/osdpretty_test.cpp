@@ -764,6 +764,7 @@ class NativeOSD : public OSDBase {
  public:
   NativeOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
 
+  bool SupportsNativeNotifications() const override { return true; }
   bool NativeNotificationsSupportMarkup() const override { return true; }
 
   QString summary_;
@@ -784,7 +785,6 @@ class NativeOSD : public OSDBase {
 // Records the native notification, where the pretty OSD is not supported, like on Wayland without layer shell.
 class NativeOSDWithoutPrettyOSD : public NativeOSD {
  public:
-  bool SupportsNativeNotifications() const override { return true; }
   bool SupportsOSDPretty() const override { return false; }
 };
 

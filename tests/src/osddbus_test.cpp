@@ -19,6 +19,8 @@
 
 #include "config.h"
 
+#include <memory>
+
 #include "gtest_include.h"
 
 #include <QApplication>
@@ -29,6 +31,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QImage>
 #include <QStandardPaths>
 #include <QVariant>
 #include <QDBusConnection>
@@ -40,6 +43,7 @@
 #include "core/song.h"
 #include "settings/settings.h"
 #include "constants/notificationssettings.h"
+#include "systemtrayicon/qtsystemtrayicon.h"
 #include "osd/osddbus.h"
 #include "osd/osdpretty.h"
 
@@ -213,6 +217,80 @@ TEST_F(OSDDBusTest, FallsBackWithoutSessionBus) {
 
   osd.VolumeChanged(50);
   EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+}
+
+// Regression test: tray popups were always supported, so without a system tray, or when the tray icon was hidden, every notification was lost.
+TEST_F(OSDDBusTest, FallsBackFromTrayPopupsWithoutVisibleTrayIcon) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  Settings s;
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::TrayPopup));
+  s.endGroup();
+  s.sync();
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  // The icon is not shown.
+  const SharedPtr<SystemTrayIcon> tray_icon = std::make_shared<SystemTrayIcon>();
+  OSDDBus osd(tray_icon);
+  osd.ReloadSettings();
+  EXPECT_FALSE(osd.SupportsTrayPopups());
+
+  osd.VolumeChanged(50);
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Volume 50%"_s, fake_notifications.bodies);
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+// The type of notification is used again when it's supported later, like when the system tray is started after Strawberry, without reloading the settings.
+TEST_F(OSDDBusTest, TypeIsUsedWhenItsSupportedLater) {
+
+  class LaterSupportedOSD : public OSDBase {
+   public:
+    LaterSupportedOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+    bool SupportsNativeNotifications() const override { return supported_; }
+    bool SupportsOSDPretty() const override { return true; }
+    bool supported_ = false;
+    QString message_;
+
+   private:
+    void ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) override {
+      Q_UNUSED(summary)
+      Q_UNUSED(icon)
+      Q_UNUSED(image)
+      message_ = message;
+    }
+  };
+
+  LaterSupportedOSD osd;
+  osd.ReloadSettings();
+  osd.VolumeChanged(50);
+  EXPECT_TRUE(osd.message_.isEmpty());
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+  osd.supported_ = true;
+  osd.VolumeChanged(60);
+  EXPECT_EQ(u"Volume 60%"_s, osd.message_);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDMessage());
+
+  osd.supported_ = false;
+  osd.VolumeChanged(70);
+  EXPECT_EQ(u"Volume 60%"_s, osd.message_);
+  EXPECT_EQ(u"Volume 70%"_s, PrettyOSDMessage());
 
 }
 

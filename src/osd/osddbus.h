@@ -52,7 +52,6 @@ class OSDDBus : public OSDBase {
   ~OSDDBus() override;
 
   bool SupportsNativeNotifications() const override;
-  bool SupportsTrayPopups() const override;
   bool NativeNotificationsSupportMarkup() const override;
 
  private:

@@ -182,7 +182,6 @@ void OSDDBus::SetServerAvailable(const bool available) {
   else {
     qLog(Error) << "No notification server is available, native notifications are not supported.";
   }
-  UpdateType();
 
 }
 
@@ -215,8 +214,6 @@ void OSDDBus::GetServerInformationFinished(QDBusPendingCallWatcher *watcher) {
 }
 
 bool OSDDBus::SupportsNativeNotifications() const { return server_available_; }
-
-bool OSDDBus::SupportsTrayPopups() const { return true; }
 
 void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) {
 
