@@ -1088,7 +1088,8 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   }
 
   // The track ID for MPRIS is the same when the current track is played again, so the position is only taken as changed when it's seeked, otherwise the clients keep counting from the previous position.
-  if (same_item) {
+  // For another track, the clients start counting from 0, so they also need the position when it starts at an offset. Without a length it's a stream, which can't start at an offset.
+  if (same_item || (play_offset_nanosec_ > 0 && current_item_->EffectiveMetadata().length_nanosec() > 0)) {
     Q_EMIT Seeked(static_cast<qint64>(play_offset_nanosec_ / 1000));
   }
 

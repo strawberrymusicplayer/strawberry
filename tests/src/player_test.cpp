@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1944,6 +1944,59 @@ TEST_F(PlayerTest, ChangingTrackDoesNotEmitSeeked) {
   if (HasFatalFailure()) return;
 
   EXPECT_EQ(0, spy_seeked.count());
+
+}
+
+// Regression test: the MPRIS clients count from 0 for another track, so they had the wrong position when it started at an offset, like when playback is resumed at startup.
+TEST_F(PlayerTest, StartingTrackAtOffsetEmitsSeeked) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->Clear();
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    Song song(Song::Source::Stream);
+    // The last one is a stream without a length.
+    song.Init(u"Title %1"_s.arg(i), u"Artist"_s, u"Album"_s, i < 3 ? 200 * kNsecPerSec : -1);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  playlist->InsertSongs(songs);
+
+  // The clients get the track before the position.
+  QStringList signal_names;
+  QObject::connect(playlist, &Playlist::CurrentSongChanged, &*player_, [&signal_names]() { signal_names << u"CurrentSongChanged"_s; });
+  QObject::connect(&*player_, &Player::Seeked, &*player_, [&signal_names](const qint64 microseconds) { signal_names << u"Seeked %1"_s.arg(microseconds / kUsecPerSec); });
+
+  player_->PlayAt(0, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 60"_s, signal_names);
+
+  signal_names.clear();
+  player_->PlayTrackFromPosition(1, 30);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 30"_s, signal_names);
+
+  signal_names.clear();
+  player_->PlayAt(2, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s, signal_names);
+
+  // The saved position of a stream is the time it was played.
+  signal_names.clear();
+  player_->PlayAt(3, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s, signal_names);
+
+  // Scanning plays the part around the interesting position of the track.
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kScanHalfPlayingTimeS, 20);
+  s.setValue(PlaylistSettings::kScanPercentInterestSong, 50);
+  sequence_.ReloadSettings();
+  s.remove(PlaylistSettings::kScanHalfPlayingTimeS);
+  s.remove(PlaylistSettings::kScanPercentInterestSong);
+  s.endGroup();
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Scan);
+  signal_names.clear();
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 80"_s, signal_names);
 
 }
 
