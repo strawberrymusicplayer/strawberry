@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -86,6 +86,11 @@ class BackendSettingsPage : public SettingsPage {
   const SharedPtr<AudioDeviceListers> audio_device_listers_;
 
   bool configloaded_;
+
+  bool fading_disabled_;
+  bool disabled_fadeout_stop_;
+  bool disabled_fadeout_cross_;
+  bool disabled_fadeout_auto_;
 
   QString output_current_;
   QVariant device_current_;

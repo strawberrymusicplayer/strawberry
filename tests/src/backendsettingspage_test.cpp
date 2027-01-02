@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,8 +23,10 @@
 
 #include "gtest_include.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QList>
 #include <QListView>
 #include <QRadioButton>
 #include <QString>
@@ -34,12 +36,14 @@
 #include "includes/shared_ptr.h"
 #include "core/player.h"
 #include "core/urlhandlers.h"
+#include "constants/backendsettings.h"
 #include "engine/audiodevicelisters.h"
 #include "engine/enginebase.h"
 #include "engine/enginedevice.h"
 #include "engine/gstengine.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistmanager.h"
+#include "settings/settings.h"
 #include "settings/backendsettingspage.h"
 
 using std::make_shared;
@@ -128,6 +132,21 @@ class BackendSettingsPageTest : public ::testing::Test {
     page_->configloaded_ = true;
 
   }
+
+  // Sets or returns the options which are not supported with ALSA "hw" devices: fade out on stop, cross-fade on manual and on automatic track changes.
+  void SetFadingOptions(const bool fadeout_stop, const bool fadeout_cross, const bool fadeout_auto) {
+    page_->findChild<QCheckBox*>(u"checkbox_fadeout_stop"_s)->setChecked(fadeout_stop);
+    page_->findChild<QCheckBox*>(u"checkbox_fadeout_cross"_s)->setChecked(fadeout_cross);
+    page_->findChild<QCheckBox*>(u"checkbox_fadeout_auto"_s)->setChecked(fadeout_auto);
+  }
+
+  QList<bool> FadingOptions() const {
+    return QList<bool>() << page_->findChild<QCheckBox*>(u"checkbox_fadeout_stop"_s)->isChecked()
+                         << page_->findChild<QCheckBox*>(u"checkbox_fadeout_cross"_s)->isChecked()
+                         << page_->findChild<QCheckBox*>(u"checkbox_fadeout_auto"_s)->isChecked();
+  }
+
+  bool FadingEnabled() const { return page_->findChild<QWidget*>(u"groupbox_fading"_s)->isEnabled(); }
 
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
@@ -278,6 +297,83 @@ TEST_F(BackendSettingsPageTest, SelectingOtherDeviceReplacesDeviceWithCardNumber
   combobox_device_->setCurrentIndex(FindDevice(u"hw:NVidia,3"_s));
   EXPECT_EQ(u"hw:NVidia,3"_s, lineedit_device_->text());
   EXPECT_EQ(QVariant(u"hw:NVidia,3"_s), CurrentDevice());
+
+}
+
+// Regression test: the fading options were unchecked when a "hw" device was selected, and stayed unchecked when another device was selected again.
+TEST_F(BackendSettingsPageTest, FadingOptionsAreRestoredAfterHWDevice) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const QList<bool> none = QList<bool>() << false << false << false;
+  const QList<bool> options = QList<bool>() << true << false << true;
+  SetFadingOptions(true, false, true);
+
+  const QStringList devices = QStringList() << u"hw:0,0"_s << u"plughw:0,0"_s;
+  for (const QString &device : devices) {
+    lineedit_device_->setText(device);
+    EXPECT_FALSE(FadingEnabled());
+    EXPECT_EQ(none, FadingOptions());
+
+    // The options are still remembered when another "hw" device is selected.
+    lineedit_device_->setText(u"hw:1,3"_s);
+    EXPECT_EQ(none, FadingOptions());
+
+    lineedit_device_->clear();
+    EXPECT_TRUE(FadingEnabled());
+    EXPECT_EQ(options, FadingOptions());
+  }
+
+  // Options changed afterwards are not restored to the old ones.
+  SetFadingOptions(false, true, false);
+  EXPECT_EQ(QList<bool>() << false << true << false, FadingOptions());
+
+}
+
+// Regression test: the same with an output which does not support fading.
+TEST_F(BackendSettingsPageTest, FadingOptionsAreRestoredAfterOutputWithoutFading) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QComboBox *combobox_output = page_->findChild<QComboBox*>(u"combobox_output"_s);
+  combobox_output->addItem(u"ASIO"_s, QVariant::fromValue(EngineBase::OutputDetails{QLatin1String(GstEngine::kASIOSink), u"ASIO"_s, QString()}));
+  SetFadingOptions(true, true, false);
+
+  combobox_output->setCurrentIndex(1);
+  EXPECT_FALSE(FadingEnabled());
+  EXPECT_EQ(QList<bool>() << false << false << false, FadingOptions());
+
+  combobox_output->setCurrentIndex(0);
+  EXPECT_TRUE(FadingEnabled());
+  EXPECT_EQ(QList<bool>() << true << true << false, FadingOptions());
+
+}
+
+// The options remembered before the dialog was cancelled are not used when the settings are loaded again.
+TEST_F(BackendSettingsPageTest, FadingOptionsAreLoadedAfterHWDevice) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  SetFadingOptions(true, true, true);
+  lineedit_device_->setText(u"hw:0,0"_s);
+
+  {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.setValue(BackendSettings::kFadeoutEnabled, false);
+    s.setValue(BackendSettings::kCrossfadeEnabled, true);
+    s.setValue(BackendSettings::kAutoCrossfadeEnabled, false);
+    s.endGroup();
+  }
+
+  page_->Load();
+  EXPECT_TRUE(FadingEnabled());
+  EXPECT_EQ(QList<bool>() << false << true << false, FadingOptions());
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
 
 }
 
