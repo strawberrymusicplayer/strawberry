@@ -487,6 +487,7 @@ void Mpris2::CurrentSongChanged(const Song &song) {
 }
 
 // Other metadata than the title, artist or album changed, like the rating, the cover is still the same and not loaded again.
+// The length of a song can also be found while it's playing, it can only be seeked when the length is known.
 void Mpris2::CurrentSongMetadataChanged() {
 
   // There is no metadata when playback is stopped.
@@ -495,6 +496,7 @@ void Mpris2::CurrentSongMetadataChanged() {
   }
 
   EmitNotification(u"Rating"_s);
+  EmitNotification(u"CanSeek"_s);
 
 }
 

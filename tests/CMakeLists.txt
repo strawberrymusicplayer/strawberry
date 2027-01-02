@@ -311,6 +311,7 @@ endif()
 
 if(HAVE_MPRIS2)
   add_test_file(src/mpris2_test.cpp true)
+  set_target_properties(mpris2_test PROPERTIES AUTOMOC ON)
   target_link_libraries(mpris2_test PRIVATE Qt${QT_VERSION_MAJOR}::DBus)
 endif()
 

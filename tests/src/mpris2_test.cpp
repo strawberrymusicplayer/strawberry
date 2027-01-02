@@ -29,6 +29,9 @@
 #include <QtGlobal>
 #include <QCoreApplication>
 #include <QSignalSpy>
+#include <QTest>
+#include <QObject>
+#include <QDBusConnection>
 #include <QThread>
 #include <QTemporaryDir>
 #include <QList>
@@ -213,6 +216,29 @@ class TestEngine : public EngineBase {
 };
 
 }  // namespace
+
+// Receives the changed properties like a D-Bus client.
+class PropertiesReceiver : public QObject {
+  Q_OBJECT
+
+ public:
+  PropertiesReceiver() : connection_(QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"mpris2_test_client"_s)) {
+    connected_ = connection_.connect(u"org.mpris.MediaPlayer2.strawberry"_s, u"/org/mpris/MediaPlayer2"_s, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s, this, SLOT(PropertiesChanged(QString, QVariantMap, QStringList)));
+  }
+
+  ~PropertiesReceiver() override { QDBusConnection::disconnectFromBus(u"mpris2_test_client"_s); }
+
+  QDBusConnection connection_;
+  bool connected_ = false;
+  QVariantMap properties_;
+
+ public Q_SLOTS:
+  void PropertiesChanged(const QString &interface_name, const QVariantMap &changed_properties, const QStringList &invalidated_properties) {
+    Q_UNUSED(interface_name)
+    Q_UNUSED(invalidated_properties)
+    properties_.insert(changed_properties);
+  }
+};
 
 // Not in the unnamed namespace, since it's a friend of Player.
 class Mpris2PlayerTest : public ::testing::Test {
@@ -516,4 +542,36 @@ TEST_F(Mpris2PlayerTest, PausedSongIsResumedWhenPlaylistIsCleared) {
 
 }
 
+// Regression test: clients were not notified that the song can be seeked when the length was found while it was playing, so seeking stayed disabled.
+TEST_F(Mpris2PlayerTest, CanSeekIsSentWhenLengthIsFound) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 0);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  ASSERT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.value(u"PlaybackStatus"_s).toString() == u"Playing"_s && receiver.properties_.contains(u"CanSeek"_s); }, 10000));
+  QTest::qWait(100);
+  EXPECT_FALSE(receiver.properties_.value(u"CanSeek"_s).toBool());
+
+  // Like Player does for the metadata from the engine.
+  Song song_with_length = song;
+  song_with_length.set_length_nanosec(kLengthNanosec);
+  ASSERT_TRUE(playlist->UpdateItemMetadata(0, playlist->item_at(0), song_with_length, true));
+  EXPECT_TRUE(mpris2_->CanSeek());
+  EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.value(u"CanSeek"_s).toBool(); }, 10000));
+
+}
+
 }  // namespace
+
+#include "mpris2_test.moc"
