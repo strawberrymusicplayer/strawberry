@@ -37,10 +37,11 @@ void CenterWidgetOnScreen(QScreen *screen, QWidget *widget) {
 }
 
 // Showing a window which is open already doesn't restore it if it is minimized, so the state is changed too.
+// With Qt 6.8 to 6.10 a dialog gets another show event when it's shown while it is open already (QTBUG-139291), so it's only shown when it isn't visible.
 void ShowAndActivateWindow(QWidget *widget) {
 
   widget->setWindowState((widget->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
-  widget->show();
+  if (!widget->isVisible()) widget->show();
   widget->raise();
   widget->activateWindow();
 
