@@ -1180,6 +1180,69 @@ TEST_F(PlayerTest, StreamMetadataOfRemovedTrackIsUpdated) {
 
 }
 
+// Regression test: the length found for the playing track was lost when another playlist was made active, like when its playlist was closed.
+// It's only cleared when the track is not playing anymore, so the playlist shows the original metadata again.
+TEST_F(PlayerTest, StreamMetadataIsKeptUntilTrackIsNotPlaying) {
+
+  enum class EndType {
+    Play,
+    Stop,
+    Close
+  };
+  for (const EndType end_type : {EndType::Play, EndType::Stop, EndType::Close}) {
+    SCOPED_TRACE(static_cast<int>(end_type));
+    playlist_manager_->New(u"Other"_s);
+    const int other_id = playlist_manager_->current_id();
+    playlist_manager_->New(u"Radio"_s);
+    const int radio_id = playlist_manager_->current_id();
+    playlist_manager_->SetActivePlaylist(radio_id);
+    Playlist *playlist = playlist_manager_->active();
+    Song radio(Song::Source::Stream);
+    radio.Init(u"Radio"_s, QString(), QString(), -1);
+    radio.set_url(QUrl(u"https://example.com/radio"_s));
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(radio));
+    UseTestEngine();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_TRUE(item);
+
+    EngineMetadata engine_metadata;
+    engine_metadata.type = EngineMetadata::Type::Any;
+    engine_metadata.media_url = radio.url();
+    engine_metadata.title = u"Song"_s;
+    engine_metadata.length = 123;
+    EngineMetadataReceived(engine_metadata);
+
+    if (end_type == EndType::Close) {
+      ASSERT_TRUE(playlist_manager_->Close(radio_id));
+    }
+    else {
+      playlist_manager_->SetActivePlaylist(other_id);
+      EXPECT_EQ(-1, playlist->current_row());
+    }
+    ASSERT_NE(radio_id, playlist_manager_->active_id());
+    EXPECT_EQ(item, player_->GetCurrentItem());
+    EXPECT_EQ(u"Song"_s, item->EffectiveMetadata().title());
+    EXPECT_EQ(123, item->EffectiveMetadata().length_nanosec());
+    if (end_type == EndType::Close) continue;
+
+    QSignalSpy spy_data_changed(playlist, &Playlist::dataChanged);
+    if (end_type == EndType::Play) {
+      playlist_manager_->active()->InsertItems(PlaylistItemPtrList() << MakeItem(u"other"_s));
+      player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+      EXPECT_NE(item, player_->GetCurrentItem());
+    }
+    else {
+      player_->Stop();
+      EXPECT_FALSE(player_->GetCurrentItem());
+    }
+    EXPECT_FALSE(item->HasStreamMetadata());
+    EXPECT_EQ(u"Radio"_s, playlist->index(0, static_cast<int>(Playlist::Column::Title)).data().toString());
+    EXPECT_FALSE(spy_data_changed.isEmpty());
+  }
+
+}
+
 // Regression test: the stream was never loaded again for a removed track, so it stayed paused.
 TEST_F(PlayerTest, RemovedTrackWithExpiredStreamUrlIsResumed) {
 

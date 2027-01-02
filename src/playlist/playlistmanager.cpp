@@ -815,7 +815,11 @@ void PlaylistManager::SetActivePlaylist(const int id) {
     const bool scrobbled = active()->scrobbled();
     const qint64 scrobble_point_nanosec = active()->scrobble_point_nanosec();
     const bool stop_after_playing_song = active()->stop_after_playing_song();
+    const PlaylistItemPtr playing_item = active()->current_item();
+    const Song stream_metadata = playing_item && playing_item->HasStreamMetadata() ? playing_item->EffectiveMetadata() : Song();
     active()->set_current_row(-1);
+    // The stream metadata, like the length, is still needed until another song is played, Player clears it then.
+    if (stream_metadata.is_valid()) playing_item->SetStreamMetadata(stream_metadata);
     // The playing song keeps playing when its playlist is closed, so keep when to scrobble it, and that it was scrobbled, until another song is played.
     playlists_.value(id).p->SetScrobbleState(scrobbled, scrobble_point_nanosec);
     // Playback also still stops after it.
@@ -1125,6 +1129,24 @@ void PlaylistManager::UpdateCurrentItemMetadata(const PlaylistItemPtr &current_i
   }
   else {
     Q_EMIT CurrentSongChanged(song);
+  }
+
+}
+
+// Clears the stream metadata of an item which is not playing anymore, and updates its row if it's still in an open playlist.
+void PlaylistManager::ClearStreamMetadata(const PlaylistItemPtr &item) {
+
+  if (!item->HasStreamMetadata()) return;
+
+  const Song old_metadata = item->EffectiveMetadata();
+  item->ClearStreamMetadata();
+  const Playlist::Columns changed_columns = Playlist::ChangedColumns(old_metadata, item->EffectiveMetadata());
+
+  const QList<Playlist*> playlists = GetAllPlaylists();
+  for (Playlist *playlist : playlists) {
+    if (playlist->ItemByUuId(item->uuid()) == item) {
+      playlist->RowDataChanged(playlist->IndexByUuId(item->uuid()), changed_columns);
+    }
   }
 
 }

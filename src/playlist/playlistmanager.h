@@ -107,6 +107,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   static Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx);
 
   void UpdateCurrentItemMetadata(const PlaylistItemPtr &current_item, const Song &song);
+  void ClearStreamMetadata(const PlaylistItemPtr &item);
 
  public Q_SLOTS:
   bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;

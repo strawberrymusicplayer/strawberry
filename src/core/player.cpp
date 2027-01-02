@@ -851,9 +851,20 @@ void Player::Stop(const bool stop_after) {
   engine_->Stop(stop_after);
   playlist_manager_->active()->set_current_row(-1);
   playlist_manager_->active()->reset_played_indexes();
-  current_item_.reset();
+  SetCurrentItem(PlaylistItemPtr());
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
+
+}
+
+// The playlist only clears the stream metadata of its own current item, the previous item is not that anymore when it was removed or its playlist was closed while it was playing.
+void Player::SetCurrentItem(const PlaylistItemPtr &item) {
+
+  const PlaylistItemPtr previous_item = current_item_;
+  current_item_ = item;
+  if (previous_item && previous_item != current_item_) {
+    playlist_manager_->ClearStreamMetadata(previous_item);
+  }
 
 }
 
@@ -1065,7 +1076,7 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   }
 
   Playlist *active_playlist = playlist_manager_->active();
-  current_item_ = active_playlist->current_item();
+  SetCurrentItem(active_playlist->current_item());
 
   // play_offset_nanosec_ was already set to offset_nanosec above, and is only raised here if it's too low for the scan requirements.
   play_end_sec_ = 0;

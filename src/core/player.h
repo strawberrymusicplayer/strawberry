@@ -153,6 +153,8 @@ class Player : public PlayerInterface {
 
   bool HandleStopAfter(const Playlist::AutoScroll autoscroll);
 
+  void SetCurrentItem(const PlaylistItemPtr &item);
+
   void DynamicItemsGenerated();
 
   void UnPause();
