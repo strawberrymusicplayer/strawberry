@@ -229,6 +229,8 @@ class Mpris2 : public QObject {
   void EmitActivePlaylistChanged();
   void QueueCapabilitiesNotification();
   void EmitQueuedCapabilities();
+  void QueueTrackListNotification();
+  void EmitQueuedTrackList();
   void PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid &after_track_id);
   void PlaylistItemsRemoved(const int playlist_id, const QList<QUuid> &track_ids);
   void PlaylistItemMetadataChanged(const int playlist_id, const QUuid &track_id);
@@ -264,6 +266,8 @@ class Mpris2 : public QObject {
   int active_playlist_id_;
   bool active_playlist_notification_pending_;
   bool capabilities_notification_pending_;
+  bool track_list_notification_pending_;
+  Track_Ids last_track_ids_;
 };
 
 #endif  // MPRIS2_H

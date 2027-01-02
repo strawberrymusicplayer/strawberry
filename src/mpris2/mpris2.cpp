@@ -122,7 +122,8 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
       current_albumcover_loader_(current_albumcover_loader),
       active_playlist_id_(-1),
       active_playlist_notification_pending_(false),
-      capabilities_notification_pending_(false) {
+      capabilities_notification_pending_(false),
+      track_list_notification_pending_(false) {
 
   new Mpris2Root(this);
   new Mpris2TrackList(this);
@@ -209,6 +210,7 @@ void Mpris2::EngineStateChanged(EngineBase::State newState) {
   if (newState != EngineBase::State::Playing && newState != EngineBase::State::Paused) {
     last_metadata_ = QVariantMap();
     EmitNotification(u"Metadata"_s);
+    QueueTrackListNotification();
   }
 
   EmitNotification(u"CanPlay"_s);
@@ -479,6 +481,7 @@ void Mpris2::CurrentSongChanged(const Song &song) {
   AlbumCoverLoaded(song);
   EmitNotification(u"Rating"_s);
   EmitCapabilities();
+  QueueTrackListNotification();
 
 }
 
@@ -550,6 +553,8 @@ void Mpris2::EmitTrackListReplaced() {
   if (!playlist_item_uuid.isNull()) {
     current_track_path = current_track_id(playlist_item_uuid);
   }
+
+  last_track_ids_ = track_ids;
 
   Q_EMIT TrackListReplaced(track_ids, current_track_path);
 
@@ -964,6 +969,7 @@ void Mpris2::PlaylistChangedSlot(Playlist *playlist) {
   // This is for all changes, the items added and removed signals are only sent for some, and the queue and album shuffle are updated after the songs are added, so notify when control returns to the event loop.
   if (playlist == playlist_manager_->active()) {
     QueueCapabilitiesNotification();
+    QueueTrackListNotification();
   }
 
 }
@@ -1044,6 +1050,25 @@ void Mpris2::EmitQueuedCapabilities() {
 
   capabilities_notification_pending_ = false;
   EmitCapabilities();
+
+}
+
+// The track list only has the tracks around the current song, so it also changes with the current song, which is changed after the state of the engine.
+void Mpris2::QueueTrackListNotification() {
+
+  // Only once when it's queued again before that, like when songs are added in several steps.
+  if (track_list_notification_pending_) return;
+  track_list_notification_pending_ = true;
+  QMetaObject::invokeMethod(this, &Mpris2::EmitQueuedTrackList, Qt::QueuedConnection);
+
+}
+
+void Mpris2::EmitQueuedTrackList() {
+
+  track_list_notification_pending_ = false;
+  if (Tracks() != last_track_ids_) {
+    EmitTrackListReplaced();
+  }
 
 }
 

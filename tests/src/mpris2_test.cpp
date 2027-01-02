@@ -27,6 +27,8 @@
 #include <gst/gst.h>
 
 #include <QtGlobal>
+#include <QCoreApplication>
+#include <QSignalSpy>
 #include <QThread>
 #include <QTemporaryDir>
 #include <QList>
@@ -54,6 +56,7 @@
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
+#include "playlist/playlistitem.h"
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
 #include "tagger/taggerclient.h"
@@ -184,9 +187,14 @@ class Mpris2PlayerTest : public ::testing::Test {
     const SharedPtr<PlaylistBackend> playlist_backend = make_shared<PlaylistBackend>(database_, tagger_client_, collection_backend);
     current_albumcover_loader_ = make_shared<CurrentAlbumCoverLoader>(make_shared<AlbumCoverLoader>(tagger_client_));
     playlist_manager_ = make_shared<PlaylistManager>(task_manager, tagger_client_, url_handlers, playlist_backend, collection_backend, current_albumcover_loader_);
+    QSignalSpy spy_loaded(&*playlist_manager_, &PlaylistManager::AllPlaylistsLoaded);
     playlist_manager_->Init(&sequence_, &playlist_container_);
     player_ = make_shared<Player>(task_manager, url_handlers, playlist_manager_);
     mpris2_ = make_unique<Mpris2>(player_, playlist_manager_, current_albumcover_loader_);
+
+    // The playlist is also sent when the playlists are loaded.
+    ASSERT_TRUE(!spy_loaded.isEmpty() || spy_loaded.wait(10000));
+    QCoreApplication::processEvents();
 
   }
 
@@ -303,6 +311,61 @@ TEST_F(Mpris2PlayerTest, CoverUrlIsEncoded) {
   rated_song.set_rating(0.5F);
   ASSERT_TRUE(playlist->UpdateItemMetadata(0, playlist->item_at(0), rated_song, false));
   EXPECT_EQ(u"file:///music/Pink%20Floyd/Bl%C3%A5%20%231.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
+
+}
+
+// Regression test: the track list was only sent when another playlist was activated, so it was outdated after adding, removing or sorting songs, or after playing songs further down in a large playlist.
+TEST_F(Mpris2PlayerTest, TrackListIsSentWhenItChanges) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  SongList songs;
+  for (int i = 0; i < 100; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+
+  QSignalSpy spy(&*mpris2_, &Mpris2::TrackListReplaced);
+  // Returns whether the track list was sent once, and is the track list now.
+  const auto sent_once = [this, &spy]() {
+    QCoreApplication::processEvents();
+    const bool sent = spy.count() == 1 && spy.first().first().value<Track_Ids>() == mpris2_->Tracks();
+    spy.clear();
+    return sent;
+  };
+
+  // Added in two steps.
+  playlist->InsertSongs(songs.first(3));
+  playlist->InsertSongs(songs.sliced(3));
+  EXPECT_TRUE(sent_once());
+
+  playlist->removeRows(0, 1);
+  EXPECT_TRUE(sent_once());
+
+  playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+  EXPECT_TRUE(sent_once());
+
+  playlist->set_current_row(50);
+  EXPECT_TRUE(sent_once());
+
+  // The track list is the same when only the metadata changes, or for a song which is not in it.
+  Song rated_song = playlist->item_at(50)->OriginalMetadata();
+  rated_song.set_rating(0.5F);
+  ASSERT_TRUE(playlist->UpdateItemMetadata(50, playlist->item_at(50), rated_song, false));
+  playlist->removeRows(90, 1);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, spy.count());
+
+  // The current song is reset after the engine is stopped.
+  player_->Stop();
+  Q_EMIT player_->engine()->StateChanged(EngineBase::State::Empty);
+  EXPECT_TRUE(sent_once());
 
 }
 
