@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2191,7 +2191,7 @@ void Song::ToXesam(QVariantMap &map) const {
   using MPRIS2_Helpers::AddMetadataAsList;
   using MPRIS2_Helpers::AsMPRISDateTimeType;
 
-  AddMetadata(u"xesam:url"_s, display_url().toString(), map);
+  AddMetadata(u"xesam:url"_s, display_url().toString(QUrl::FullyEncoded), map);
   AddMetadata(u"xesam:title"_s, PrettyTitle(), map);
   AddMetadataAsList(u"xesam:artist"_s, artist(), map);
   AddMetadata(u"xesam:album"_s, album(), map);

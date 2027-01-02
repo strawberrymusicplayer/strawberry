@@ -137,6 +137,26 @@ TEST(Mpris2Test, UnknownDatesAreNotInMetadata) {
 
 }
 
+// Regression test: spaces and letters like "å" in the URL of the song were not encoded, which is not a valid URL.
+TEST(Mpris2Test, SongUrlIsEncoded) {
+
+  const QUrl url = QUrl::fromLocalFile(u"/music/Pink Floyd/Blå #1 100%.flac"_s);
+  Song song(Song::Source::LocalFile);
+  song.set_url(url);
+  QVariantMap metadata;
+  song.ToXesam(metadata);
+  const QString encoded_url = metadata.value(u"xesam:url"_s).toString();
+  EXPECT_EQ(u"file:///music/Pink%20Floyd/Bl%C3%A5%20%231%20100%25.flac"_s, encoded_url);
+  EXPECT_EQ(url, QUrl(encoded_url, QUrl::StrictMode));
+
+  // A URL which is already encoded is not encoded again.
+  song.set_url(QUrl(u"https://example.com/a%20song?id=1&name=b%26c"_s));
+  metadata.clear();
+  song.ToXesam(metadata);
+  EXPECT_EQ(u"https://example.com/a%20song?id=1&name=b%26c"_s, metadata.value(u"xesam:url"_s).toString());
+
+}
+
 class Mpris2PlayerTest : public ::testing::Test {
  protected:
   Mpris2PlayerTest() : tagger_client_(new TaggerClient()), sequence_(nullptr, new DummySettingsProvider) {
@@ -258,6 +278,31 @@ TEST_F(Mpris2PlayerTest, PlaylistsAreSorted) {
   EXPECT_EQ(1, sorted_names.removeAll(first_name));
   EXPECT_EQ(QStringList() << u"a"_s << u"b"_s << u"C"_s << u"D"_s << u"e"_s << u"F"_s << u"g"_s << u"H"_s << u"i"_s << u"J"_s, sorted_names);
   EXPECT_EQ(QStringList() << u"b"_s << u"C"_s, get_names(1, 2, u"Alphabetical"_s, false));
+
+}
+
+// Regression test: spaces and letters like "å" in the URL of the cover were not encoded, which is not a valid URL.
+TEST_F(Mpris2PlayerTest, CoverUrlIsEncoded) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  song.set_art_manual(QUrl::fromLocalFile(u"/music/Pink Floyd/Blå #1.jpg"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  playlist->set_current_row(0);
+  EXPECT_EQ(u"file:///music/Pink%20Floyd/Bl%C3%A5%20%231.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
+
+  // The URL is the same after other metadata was changed.
+  Song rated_song = song;
+  rated_song.set_rating(0.5F);
+  ASSERT_TRUE(playlist->UpdateItemMetadata(0, playlist->item_at(0), rated_song, false));
+  EXPECT_EQ(u"file:///music/Pink%20Floyd/Bl%C3%A5%20%231.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
 
 }
 

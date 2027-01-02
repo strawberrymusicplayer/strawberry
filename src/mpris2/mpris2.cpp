@@ -572,7 +572,7 @@ void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &re
     cover_url = song.art_automatic();
   }
 
-  UpdateMetadata(cover_url.toString());
+  UpdateMetadata(cover_url.toString(QUrl::FullyEncoded));
 
 }
 
