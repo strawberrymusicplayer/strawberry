@@ -124,6 +124,28 @@ TEST_F(NotificationsSettingsPageTest, BackgroundOpacityIsKeptWhenLoadedAndSaved)
 
 }
 
+// Regression test: the slider had the default maximum of 99, so the background could not be fully opaque, and a saved opacity of 1.0 was saved as 0.99.
+TEST_F(NotificationsSettingsPageTest, BackgroundCanBeFullyOpaque) {
+
+  SaveBackgroundOpacity(1.0);
+
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  QSlider *slider_opacity = page.findChild<QSlider*>(u"notifications_opacity"_s);
+  ASSERT_NE(nullptr, slider_opacity);
+  EXPECT_EQ(100, slider_opacity->maximum());
+  EXPECT_EQ(100, slider_opacity->value());
+  page.Save();
+  EXPECT_DOUBLE_EQ(1.0, SavedBackgroundOpacity().toDouble());
+
+  // Selected with the slider.
+  slider_opacity->setValue(50);
+  slider_opacity->setValue(slider_opacity->maximum());
+  page.Save();
+  EXPECT_DOUBLE_EQ(1.0, SavedBackgroundOpacity().toDouble());
+
+}
+
 // Regression test: the duration was disabled when the settings were loaded with "Disable duration" on, also with native and tray notifications, which use the duration.
 TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
 
