@@ -28,8 +28,8 @@
 
 class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
  public:
-  explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count);
-  explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows);
+  explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, PlaylistItemPtrList input_items, const int pos, const int count);
+  explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, PlaylistItemPtrList input_items, const QList<int> &rows);
 
   int id() const override { return static_cast<int>(PlaylistUndoCommandBase::Type::RemoveItems); }
 
@@ -39,6 +39,7 @@ class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
   PlaylistItemPtrList items() const { return items_; }
 
  private:
+  PlaylistItemPtrList input_items_;
   const QList<int> rows_;
   PlaylistItemPtrList items_;
 };

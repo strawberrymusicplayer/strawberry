@@ -39,10 +39,10 @@ QList<int> ConsecutiveRows(const int pos, const int count) {
 
 }  // namespace
 
-PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count) : PlaylistUndoCommandRemoveItems(playlist, ConsecutiveRows(pos, count)) {}
+PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, PlaylistItemPtrList input_items, const int pos, const int count) : PlaylistUndoCommandRemoveItems(playlist, input_items, ConsecutiveRows(pos, count)) {}
 
 // The rows are in ascending order, they don't need to be consecutive.
-PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows) : PlaylistUndoCommandBase(playlist), rows_(rows) {
+PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, PlaylistItemPtrList input_items, const QList<int> &rows) : PlaylistUndoCommandBase(playlist), input_items_(input_items), rows_(rows) {
 
   setText(QObject::tr("remove %n songs", "", static_cast<int>(rows.count())));
 
@@ -50,7 +50,7 @@ PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlis
 
 void PlaylistUndoCommandRemoveItems::redo() {
 
-  items_ = playlist_->RemoveRowsWithoutUndo(rows_);
+  items_ = playlist_->RemoveRowsWithoutUndo(rows_, input_items_);
 
 }
 
