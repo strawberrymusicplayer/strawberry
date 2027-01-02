@@ -23,6 +23,7 @@
 
 #include "gtest_include.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QCheckBox>
@@ -34,6 +35,7 @@
 #include <QRadioButton>
 #include <QTest>
 
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "settings/settings.h"
 #include "constants/coverssettings.h"
@@ -337,6 +339,24 @@ TEST_F(CoversSettingsPageTest, UncheckedCoverTypesAreGreyedOut) {
     EXPECT_EQ(i < 2 ? Qt::Checked : Qt::Unchecked, types->item(i)->checkState());
     EXPECT_EQ(i < 2 ? checked_color : unchecked_color, types->item(i)->foreground().color());
   }
+
+}
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(CoversSettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  const SharedPtr<CoverProviders> cover_providers = ProvidersWithCredentials();
+  CoversSettingsPage page(nullptr, cover_providers);
+  page.Load();
+  page.show();
+  SelectProvider(page);
+  page.findChild<QPushButton*>(u"button_authenticate"_s)->click();
+
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT cover_providers->ProviderByName(u"Fake"_s)->AuthenticationFailure(error);
+  EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
 
 }
 

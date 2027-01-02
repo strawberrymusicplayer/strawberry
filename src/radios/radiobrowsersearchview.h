@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2026, Malte Zilinski <malte@zilinski.eu>
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,6 +48,7 @@ class RadioBrowserSearchView : public QWidget {
   ~RadioBrowserSearchView() override;
 
   void Init(RadioBrowserService *service);
+  void ReloadSettings();
 
  protected:
   void showEvent(QShowEvent *e) override;
@@ -79,6 +80,7 @@ class RadioBrowserSearchView : public QWidget {
   QMenu *context_menu_;
   QAction *action_add_to_playlist_;
 
+  QString default_sort_;
   QString default_country_;
   int current_offset_;
   int requested_offset_;

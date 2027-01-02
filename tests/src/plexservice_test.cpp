@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QTest>
+#include <QTextDocument>
 #include <QPointer>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -728,5 +729,23 @@ TEST_F(PlexServiceTest, ConnectionTestIsNotRedirectedToOtherServer) {
   ASSERT_EQ(1, server.requests().count());
   EXPECT_TRUE(server.requests().value(0).toLower().contains("x-plex-token: server-token"));
   EXPECT_TRUE(other_server.requests().isEmpty());
+
+}
+
+// Regression test: the error message of the server was shown as HTML when the connection test failed, so parts of it could be missing or shown as links.
+TEST_F(PlexServiceTest, ConnectionTestErrorFromServerIsEscaped) {
+
+  RedirectingServer server;
+  ASSERT_TRUE(server.Listen());
+  server.set_raw_response("HTTP/1.1 404 No <server> here\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+  SharedPtr<PlexService> service = CreateService();
+  QSignalSpy spy_test_failure(&*service, &PlexService::TestFailure);
+  service->SendPingWithSettings(server.Url(QString()), u"token"_s, true);
+  ASSERT_TRUE(QTest::qWaitFor([&spy_test_failure]() { return !spy_test_failure.isEmpty(); }, 5000));
+
+  QTextDocument document;
+  document.setHtml(spy_test_failure.at(0).at(0).toString());
+  EXPECT_TRUE(document.toPlainText().contains(u"No <server> here"_s)) << document.toPlainText().toStdString();
 
 }

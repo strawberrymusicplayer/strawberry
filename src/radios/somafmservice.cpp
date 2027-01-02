@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -45,7 +45,8 @@ constexpr char kApiChannelsUrl[] = "https://somafm.com/channels.json";
 
 SomaFMService::SomaFMService(const SharedPtr<TaskManager> task_manager, const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : RadioService(Song::Source::SomaFM, u"SomaFM"_s, IconLoader::Load(u"somafm"_s), task_manager, network, parent),
-      task_id_(-1) {}
+      task_id_(-1),
+      quality_(SavedQuality()) {}
 
 SomaFMService::~SomaFMService() {
   Abort();
@@ -53,6 +54,25 @@ SomaFMService::~SomaFMService() {
 
 QUrl SomaFMService::Homepage() { return QUrl(u"https://somafm.com/"_s); }
 QUrl SomaFMService::Donate() { return QUrl(u"https://somafm.com/support/"_s); }
+
+QString SomaFMService::SavedQuality() {
+
+  Settings s;
+  s.beginGroup(QLatin1String(SomaFMSettings::kSettingsGroup));
+  return s.value(QLatin1String(SomaFMSettings::kQuality), QLatin1String(SomaFMSettings::kQualityDefault)).toString();
+
+}
+
+// The stored channels have the stream URLs of the quality they were requested with.
+void SomaFMService::ReloadSettings() {
+
+  const QString quality = SavedQuality();
+  if (quality == quality_) return;
+
+  quality_ = quality;
+  Q_EMIT ChannelsOutdated();
+
+}
 
 void SomaFMService::Abort() {
 
@@ -107,11 +127,6 @@ void SomaFMService::GetChannelsReply(QNetworkReply *reply, const int task_id) {
   }
   const QJsonArray array_channels = object["channels"_L1].toArray();
 
-  Settings s;
-  s.beginGroup(QLatin1String(SomaFMSettings::kSettingsGroup));
-  const QString preferred_quality = s.value(QLatin1String(SomaFMSettings::kQuality), QLatin1String(SomaFMSettings::kQualityDefault)).toString();
-  s.endGroup();
-
   RadioChannelList channels;
   for (const QJsonValue &value_channel : array_channels) {
     if (!value_channel.isObject()) continue;
@@ -130,7 +145,7 @@ void SomaFMService::GetChannelsReply(QNetworkReply *reply, const int task_id) {
       }
       RadioChannel channel;
       QString quality = obj_playlist["quality"_L1].toString();
-      if (quality != preferred_quality) continue;
+      if (quality != quality_) continue;
       channel.source = source_;
       channel.name = name;
       channel.url.setUrl(obj_playlist["url"_L1].toString());

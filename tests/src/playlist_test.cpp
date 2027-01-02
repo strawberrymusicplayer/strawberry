@@ -204,6 +204,7 @@ class PlaylistTest : public ::testing::Test {
 
     MockPlaylistItem *ret = new MockPlaylistItem;
     EXPECT_CALL(*ret, OriginalMetadata()).WillRepeatedly(Return(metadata));
+    EXPECT_CALL(*ret, OriginalUrl()).WillRepeatedly(Return(metadata.url()));
 
     return ret;
   }
@@ -219,6 +220,7 @@ class PlaylistTest : public ::testing::Test {
 
     MockPlaylistItem *ret = new MockPlaylistItem;
     EXPECT_CALL(*ret, OriginalMetadata()).WillRepeatedly(Return(metadata));
+    EXPECT_CALL(*ret, OriginalUrl()).WillRepeatedly(Return(metadata.url()));
 
     return PlaylistItemPtr(ret);
   }

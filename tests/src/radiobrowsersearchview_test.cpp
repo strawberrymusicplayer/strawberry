@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,12 +25,16 @@
 #include "gtest_include.h"
 
 #include <QtGlobal>
+#include <QCoreApplication>
+#include <QMetaObject>
 #include <QList>
 #include <QByteArray>
 #include <QString>
+#include <QVariant>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QPointer>
+#include <QComboBox>
 #include <QPushButton>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -44,6 +48,7 @@
 #include "constants/radiobrowsersettings.h"
 #include "radios/radiobrowserservice.h"
 #include "radios/radiobrowsersearchview.h"
+#include "radios/radioviewcontainer.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -174,6 +179,144 @@ TEST(RadioBrowserSearchViewTest, LoadMoreAfterErrorLoadsSameResultsAgain) {
   button_loadmore->click();
   ASSERT_TRUE(network->WaitForRequests(6));
   EXPECT_EQ(u"4"_s, QUrlQuery(network->urls.value(5)).queryItemValue(u"offset"_s));
+
+}
+
+class RadioBrowserSearchViewSettingsTest : public ::testing::Test {
+ protected:
+  RadioBrowserSearchViewSettingsTest() : network_(make_shared<ControlledNetworkAccessManager>()), service_(make_shared<TaskManager>(), network_) {}
+
+  void SetUp() override { Settings().remove(QLatin1String(RadioBrowserSettings::kSettingsGroup)); }
+  void TearDown() override { Settings().remove(QLatin1String(RadioBrowserSettings::kSettingsGroup)); }
+
+  static void SaveSetting(const char *key, const QVariant &value) {
+    Settings s;
+    s.beginGroup(QLatin1String(RadioBrowserSettings::kSettingsGroup));
+    s.setValue(QLatin1String(key), value);
+    s.endGroup();
+  }
+
+  // Loads the countries like when the view is shown, which also starts the first search.
+  void LoadCountriesAndSearch() {
+    service_.FetchCountries();
+    ASSERT_TRUE(network_->WaitForRequests(1));
+    network_->Reply(0)->Finish("{}");
+    ASSERT_TRUE(network_->WaitForRequests(2));
+    ASSERT_EQ(u"/json/countrycodes"_s, network_->urls.value(1).path());
+    network_->Reply(1)->Finish(R"([{"name": "NO", "stationcount": 1}, {"name": "SE", "stationcount": 1}])");
+    ASSERT_TRUE(network_->WaitForRequests(3));
+    network_->Reply(2)->Finish(kStations);
+  }
+
+  QString SearchParameter(const int request, const QString &name) const { return QUrlQuery(network_->urls.value(request)).queryItemValue(name); }
+
+  static QComboBox *ComboBox(const RadioViewContainer &container, const QString &name) { return container.findChild<QComboBox*>(name); }
+
+  SharedPtr<ControlledNetworkAccessManager> network_;
+  RadioBrowserService service_;
+};
+
+// Regression test: the default sort order and country were only read at startup, so changing them in the settings had no effect until restart.
+TEST_F(RadioBrowserSearchViewSettingsTest, ChangedDefaultsAreUsed) {
+
+  RadioViewContainer container;
+  container.search_view()->Init(&service_);
+  LoadCountriesAndSearch();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_EQ(u"votes"_s, SearchParameter(2, u"order"_s));
+  EXPECT_EQ(QString(), SearchParameter(2, u"countrycode"_s));
+
+  // Both are changed with one search.
+  SaveSetting(RadioBrowserSettings::kDefaultSort, u"name"_s);
+  SaveSetting(RadioBrowserSettings::kDefaultCountry, u"NO"_s);
+  container.ReloadSettings();
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  EXPECT_EQ(u"name"_s, SearchParameter(3, u"order"_s));
+  EXPECT_EQ(u"NO"_s, SearchParameter(3, u"countrycode"_s));
+  network_->Reply(3)->Finish(kStations);
+
+  // No default country selects all countries again.
+  SaveSetting(RadioBrowserSettings::kDefaultCountry, QString());
+  container.ReloadSettings();
+  ASSERT_TRUE(network_->WaitForRequests(5));
+  EXPECT_EQ(u"name"_s, SearchParameter(4, u"order"_s));
+  EXPECT_EQ(QString(), SearchParameter(4, u"countrycode"_s));
+
+}
+
+// The settings are also reloaded when other settings were changed, the sort order and country selected in the view must be kept then.
+TEST_F(RadioBrowserSearchViewSettingsTest, SelectionIsKeptWhenDefaultsAreNotChanged) {
+
+  RadioViewContainer container;
+  container.search_view()->Init(&service_);
+  LoadCountriesAndSearch();
+  ASSERT_FALSE(HasFatalFailure());
+
+  QComboBox *combo_sort = ComboBox(container, u"combo_sort"_s);
+  QComboBox *combo_country = ComboBox(container, u"combo_country"_s);
+  combo_sort->setCurrentIndex(combo_sort->findData(u"bitrate"_s));
+  combo_country->setCurrentIndex(combo_country->findData(u"SE"_s));
+  ASSERT_TRUE(network_->WaitForRequests(5));
+
+  container.ReloadSettings();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(5, network_->urls.count());
+  EXPECT_EQ(u"bitrate"_s, combo_sort->currentData().toString());
+  EXPECT_EQ(u"SE"_s, combo_country->currentData().toString());
+
+  // Only the sort order is changed when only the default sort order was changed.
+  SaveSetting(RadioBrowserSettings::kDefaultSort, u"name"_s);
+  container.ReloadSettings();
+  ASSERT_TRUE(network_->WaitForRequests(6));
+  EXPECT_EQ(u"name"_s, SearchParameter(5, u"order"_s));
+  EXPECT_EQ(u"SE"_s, SearchParameter(5, u"countrycode"_s));
+
+}
+
+// Regression test: the search limit and "Hide broken stations" were only read at startup.
+// They are used from the next search, loading more results must use the same as the search, otherwise results would be skipped or added twice.
+TEST_F(RadioBrowserSearchViewSettingsTest, ChangedSearchOptionsAreUsedForNextSearch) {
+
+  SaveSetting(RadioBrowserSettings::kSearchLimit, 2);
+
+  RadioViewContainer container;
+  container.search_view()->Init(&service_);
+  LoadCountriesAndSearch();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_EQ(u"2"_s, SearchParameter(2, u"limit"_s));
+  EXPECT_EQ(u"true"_s, SearchParameter(2, u"hidebroken"_s));
+
+  SaveSetting(RadioBrowserSettings::kSearchLimit, 50);
+  SaveSetting(RadioBrowserSettings::kHideBroken, false);
+  container.ReloadSettings();
+
+  container.findChild<QPushButton*>(u"button_loadmore"_s)->click();
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  EXPECT_EQ(u"2"_s, SearchParameter(3, u"offset"_s));
+  EXPECT_EQ(u"2"_s, SearchParameter(3, u"limit"_s));
+  EXPECT_EQ(u"true"_s, SearchParameter(3, u"hidebroken"_s));
+  network_->Reply(3)->Finish(kStations);
+
+  ASSERT_TRUE(QMetaObject::invokeMethod(container.search_view(), "SearchTriggered", Qt::DirectConnection));
+  ASSERT_TRUE(network_->WaitForRequests(5));
+  EXPECT_EQ(u"0"_s, SearchParameter(4, u"offset"_s));
+  EXPECT_EQ(u"50"_s, SearchParameter(4, u"limit"_s));
+  EXPECT_EQ(QString(), SearchParameter(4, u"hidebroken"_s));
+
+}
+
+// Regression test: selecting a default sort order other than votes at startup started a search, also when the view was never shown.
+TEST_F(RadioBrowserSearchViewSettingsTest, NoSearchBeforeViewIsShown) {
+
+  SaveSetting(RadioBrowserSettings::kDefaultSort, u"name"_s);
+
+  RadioViewContainer container;
+  container.search_view()->Init(&service_);
+  SaveSetting(RadioBrowserSettings::kDefaultSort, u"bitrate"_s);
+  container.ReloadSettings();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, network_->urls.count());
+  EXPECT_EQ(u"bitrate"_s, ComboBox(container, u"combo_sort"_s)->currentData().toString());
 
 }
 

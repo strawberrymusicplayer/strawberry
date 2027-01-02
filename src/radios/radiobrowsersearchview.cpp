@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2026, Malte Zilinski <malte@zilinski.eu>
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,6 +18,7 @@
  *
  */
 
+#include <algorithm>
 #include <chrono>
 
 #include <QWidget>
@@ -134,22 +135,48 @@ void RadioBrowserSearchView::Init(RadioBrowserService *service) {
   QObject::connect(service_, &RadioBrowserService::SearchError, this, &RadioBrowserSearchView::SearchError);
   QObject::connect(service_, &RadioBrowserService::CountriesLoaded, this, &RadioBrowserSearchView::CountriesLoaded);
 
-  // Load defaults from settings
+  ReloadSettings();
+
+}
+
+// The settings are also reloaded when other settings were changed, so the sort order and country selected in the view are only replaced when their defaults were changed.
+void RadioBrowserSearchView::ReloadSettings() {
+
   Settings s;
   s.beginGroup(QLatin1String(RadioBrowserSettings::kSettingsGroup));
-  search_limit_ = s.value(QLatin1String(RadioBrowserSettings::kSearchLimit), RadioBrowserSettings::kSearchLimitDefault).toInt();
-  hide_broken_ = s.value(QLatin1String(RadioBrowserSettings::kHideBroken), RadioBrowserSettings::kHideBrokenDefault).toBool();
-
   const QString default_sort = s.value(QLatin1String(RadioBrowserSettings::kDefaultSort), QLatin1String(RadioBrowserSettings::kDefaultSortDefault)).toString();
-  for (int i = 0; i < ui_->combo_sort->count(); ++i) {
-    if (ui_->combo_sort->itemData(i).toString() == default_sort) {
-      ui_->combo_sort->setCurrentIndex(i);
-      break;
+  const QString default_country = s.value(QLatin1String(RadioBrowserSettings::kDefaultCountry)).toString();
+  s.endGroup();
+
+  const int old_sort_index = ui_->combo_sort->currentIndex();
+  const int old_country_index = ui_->combo_country->currentIndex();
+
+  {
+    // Search only once when both are changed.
+    const QSignalBlocker sort_blocker(ui_->combo_sort);
+    const QSignalBlocker country_blocker(ui_->combo_country);
+
+    if (default_sort != default_sort_) {
+      default_sort_ = default_sort;
+      const int sort_index = ui_->combo_sort->findData(default_sort_);
+      if (sort_index != -1) ui_->combo_sort->setCurrentIndex(sort_index);
+    }
+
+    if (default_country != default_country_) {
+      default_country_ = default_country;
+      ui_->combo_country->setCurrentIndex(std::max(ui_->combo_country->findData(default_country_), 0));
     }
   }
 
-  default_country_ = s.value(QLatin1String(RadioBrowserSettings::kDefaultCountry)).toString();
-  s.endGroup();
+  // The first search is started when the countries are loaded.
+  if (!countries_loaded_) return;
+
+  if (ui_->combo_sort->currentIndex() != old_sort_index) {
+    SortChanged(ui_->combo_sort->currentIndex());
+  }
+  else if (ui_->combo_country->currentIndex() != old_country_index) {
+    CountryChanged(ui_->combo_country->currentIndex());
+  }
 
 }
 
@@ -160,10 +187,17 @@ void RadioBrowserSearchView::TextChanged(const QString &text) {
 
 }
 
+// The search limit and hide broken are only read for a new search, since loading more results must use the same as the search, otherwise results would be skipped or added twice.
 void RadioBrowserSearchView::SearchTriggered() {
 
   // The search uses the current text, so a pending search for a text change would only search again.
   search_timer_->stop();
+
+  Settings s;
+  s.beginGroup(QLatin1String(RadioBrowserSettings::kSettingsGroup));
+  search_limit_ = s.value(QLatin1String(RadioBrowserSettings::kSearchLimit), RadioBrowserSettings::kSearchLimitDefault).toInt();
+  hide_broken_ = s.value(QLatin1String(RadioBrowserSettings::kHideBroken), RadioBrowserSettings::kHideBrokenDefault).toBool();
+  s.endGroup();
 
   current_offset_ = 0;
   requested_offset_ = 0;

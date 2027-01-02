@@ -143,6 +143,7 @@ class SettingsDialogTest : public ::testing::Test {
 };
 
 // Regression test: when the dialog was open already, but minimized or behind another window, opening it at a page only changed the page, the dialog was not shown.
+// The dialog is not minimized with showMinimized(), since that sends another show event to a dialog which is open already with Qt 6.8 to 6.10 (QTBUG-139291).
 TEST_F(SettingsDialogTest, OpenAtPageActivatesOpenDialog) {
 
   mainwindow_.show();
@@ -159,7 +160,7 @@ TEST_F(SettingsDialogTest, OpenAtPageActivatesOpenDialog) {
 
   for (const bool minimized : {false, true}) {
     SCOPED_TRACE(minimized);
-    if (minimized) dialog_->showMinimized();
+    if (minimized) dialog_->setWindowState(dialog_->windowState() | Qt::WindowMinimized);
     mainwindow_.activateWindow();
     ASSERT_TRUE(QTest::qWaitForWindowActive(&mainwindow_));
     ASSERT_EQ(minimized, dialog_->isMinimized());

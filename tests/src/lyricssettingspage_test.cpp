@@ -24,7 +24,9 @@
 #include "gtest_include.h"
 
 #include <QCoreApplication>
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -37,6 +39,7 @@
 #include <QWidget>
 #include <QTest>
 
+#include "messageboxreader.h"
 #include "includes/shared_ptr.h"
 #include "settings/settings.h"
 #include "constants/lyricssettings.h"
@@ -306,6 +309,24 @@ TEST_F(LyricsSettingsPageTest, AuthenticationInfoIsTranslated) {
   SelectProvider(page, 1);
   EXPECT_EQ(u"Translated: Other does not need authentication."_s, auth_info->text());
   QCoreApplication::removeTranslator(&translator);
+
+}
+
+// Regression test: the error of a failed login can have text from the web browser or the server, and was shown as HTML when it had HTML tags.
+TEST_F(LyricsSettingsPageTest, LoginErrorIsShownAsPlainText) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = Providers();
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.Load();
+  page.show();
+  SelectProvider(page);
+  page.findChild<QPushButton*>(u"button_authenticate"_s)->click();
+
+  const QString error = u"Access denied, <a href=\"https://example.com/\">log in here</a>"_s;
+  const MessageBoxReader messagebox_reader;
+  Q_EMIT lyrics_providers->ProviderByName(u"Fake"_s)->AuthenticationFailure(error);
+  EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
+  EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
 
 }
 

@@ -21,6 +21,8 @@
 
 #include "gtest_include.h"
 
+#include <QDialog>
+#include <QShowEvent>
 #include <QWidget>
 #include <QTest>
 
@@ -54,6 +56,44 @@ TEST(ScreenUtilsTest, ShowAndActivateWindowRestoresMinimizedWindow) {
     EXPECT_EQ(maximized, window.isMaximized());
     EXPECT_TRUE(QTest::qWaitForWindowActive(&window));
   }
+
+}
+
+// Counts the show events which are not from the window system.
+class TestDialog : public QDialog {
+ public:
+  int show_events = 0;
+
+ protected:
+  void showEvent(QShowEvent *e) override {
+    if (!e->spontaneous()) ++show_events;
+    QDialog::showEvent(e);
+  }
+};
+
+// Regression test: with Qt 6.8 to 6.10 an open dialog got another show event, so the settings were loaded again when the open settings dialog was activated, and changes which were not saved were lost.
+TEST(ScreenUtilsTest, ShowAndActivateWindowDoesNotShowOpenDialogAgain) {
+
+  TestDialog dialog;
+  Utilities::ShowAndActivateWindow(&dialog);
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&dialog));
+  EXPECT_EQ(1, dialog.show_events);
+
+  Utilities::ShowAndActivateWindow(&dialog);
+  EXPECT_EQ(1, dialog.show_events);
+
+  dialog.showMinimized();
+  ASSERT_TRUE(dialog.isMinimized());
+  const int show_events = dialog.show_events;
+  Utilities::ShowAndActivateWindow(&dialog);
+  EXPECT_FALSE(dialog.isMinimized());
+  EXPECT_EQ(show_events, dialog.show_events);
+
+  // A closed dialog is shown again.
+  dialog.close();
+  Utilities::ShowAndActivateWindow(&dialog);
+  EXPECT_TRUE(dialog.isVisible());
+  EXPECT_EQ(show_events + 1, dialog.show_events);
 
 }
 

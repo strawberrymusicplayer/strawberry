@@ -20,6 +20,8 @@
 
 #include "config.h"
 
+#include <cmath>
+
 #include <QWidget>
 #include <QVariant>
 #include <QCheckBox>
@@ -95,5 +97,5 @@ void TranscoderOptionsMP3::QualitySliderChanged(const int value) {
 }
 
 void TranscoderOptionsMP3::QualitySpinboxChanged(const double value) {
-  ui_->quality_slider->setValue(static_cast<int>(value * 100.0));
+  ui_->quality_slider->setValue(static_cast<int>(std::lround(value * 100.0)));
 }

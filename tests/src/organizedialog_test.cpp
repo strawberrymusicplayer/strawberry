@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -37,6 +37,7 @@
 #include <QCoreApplication>
 #include <QUrl>
 #include <QVariant>
+#include <QComboBox>
 #include <QTextEdit>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -47,6 +48,7 @@
 #include <QMessageBox>
 #include <QDialogButtonBox>
 #include <QPushButton>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -54,6 +56,7 @@
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
 #include "settings/settings.h"
+#include "utilities/screenutils.h"
 #include "tagger/taggerclient.h"
 #include "organize/organizedialog.h"
 
@@ -387,6 +390,54 @@ TEST(OrganizeDialogTest, DeviceDialogDoesNotSaveGeometry) {
   collection_dialog.SetDestinationModel(&destination_model, false);
   collection_dialog.reject();
   EXPECT_TRUE(Settings().contains(u"OrganizeDialog/geometry"_s));
+
+}
+
+// Regression test: the settings were loaded again when the dialog was restored after it was minimized, and with Qt 6.8 to 6.10 also when it was opened again while it was open (QTBUG-139291), so changed options were lost.
+TEST(OrganizeDialogTest, ChangedOptionsAreKeptWhileOpen) {
+
+  QWidget parentwindow;
+  parentwindow.show();
+  QStandardItemModel destination_model;
+  destination_model.appendRow(new QStandardItem(u"First"_s));
+  destination_model.appendRow(new QStandardItem(u"Second"_s));
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  OrganizeDialog dialog(make_shared<TaskManager>(), tagger_client, nullptr, &parentwindow);
+  dialog.SetDestinationModel(&destination_model);
+  Utilities::ShowAndActivateWindow(&dialog);
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&dialog));
+
+  QTextEdit *naming = dialog.findChild<QTextEdit*>(u"naming"_s);
+  QComboBox *destination = dialog.findChild<QComboBox*>(u"destination"_s);
+  ASSERT_NE(nullptr, naming);
+  ASSERT_NE(nullptr, destination);
+  const QString saved_naming = naming->toPlainText();
+  const QString changed_naming = u"%artist/%title.%extension"_s;
+  ASSERT_NE(saved_naming, changed_naming);
+  naming->setPlainText(changed_naming);
+  destination->setCurrentIndex(1);
+
+  for (const bool minimized : {false, true}) {
+    SCOPED_TRACE(minimized);
+    if (minimized) dialog.setWindowState(dialog.windowState() | Qt::WindowMinimized);
+    QCoreApplication::processEvents();
+    ASSERT_EQ(minimized, dialog.isMinimized());
+
+    // Like when other songs are organized.
+    dialog.SetDestinationModel(&destination_model);
+    Utilities::ShowAndActivateWindow(&dialog);
+    QCoreApplication::processEvents();
+    EXPECT_FALSE(dialog.isMinimized());
+    EXPECT_EQ(changed_naming, naming->toPlainText());
+    EXPECT_EQ(1, destination->currentIndex());
+  }
+
+  // The saved settings are loaded when the dialog is opened after it was closed.
+  dialog.close();
+  Utilities::ShowAndActivateWindow(&dialog);
+  EXPECT_EQ(saved_naming, naming->toPlainText());
+  dialog.close();
+  Settings().remove(u"OrganizeDialog/geometry"_s);
 
 }
 

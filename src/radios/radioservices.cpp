@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,7 +17,9 @@
  *
  */
 
+#include <algorithm>
 #include <memory>
+#include <utility>
 
 #include <QObject>
 #include <QSortFilterProxyModel>
@@ -73,6 +75,7 @@ void RadioServices::AddService(RadioService *service) {
   services_.insert(service->source(), service);
 
   QObject::connect(service, &RadioService::NewChannels, this, &RadioServices::GotChannelsFromService);
+  QObject::connect(service, &RadioService::ChannelsOutdated, this, &RadioServices::ServiceChannelsOutdated);
   QObject::connect(service, &RadioService::destroyed, this, &RadioServices::ServiceDeleted);
 
 }
@@ -125,19 +128,40 @@ void RadioServices::RefreshChannels() {
 
 }
 
+// The stored channels are loaded first, since the channels of the service are only requested again when it has stored channels.
+// Otherwise only the channels of this service would be stored, and the channels of the other services would not be requested when the radio view is shown.
+void RadioServices::ServiceChannelsOutdated() {
+
+  const RadioService *service = qobject_cast<RadioService*>(sender());
+  if (!service) return;
+
+  outdated_sources_ << service->source();
+  backend_->GetChannelsAsync();
+
+}
+
 void RadioServices::GotChannelsFromBackend(const RadioChannelList &channels) {
+
+  const QList<Song::Source> outdated_sources = std::exchange(outdated_sources_, QList<Song::Source>());
 
   // The backend sends all the stored channels every time a service is refreshed.
   model_->SetChannels(channels);
 
   if (channels.isEmpty()) {
     // Get the channels from the services when none are stored, only once, so they are not requested again when the services can't be reached.
-    if (!channels_refresh_) {
+    if (!channels_refresh_ && outdated_sources.isEmpty()) {
       RefreshChannels();
     }
   }
   else {
     channels_refresh_ = false;
+  }
+
+  for (const Song::Source source : outdated_sources) {
+    RadioService *service = ServiceBySource(source);
+    if (service && std::any_of(channels.constBegin(), channels.constEnd(), [source](const RadioChannel &channel) { return channel.source == source; })) {
+      service->GetChannels();
+    }
   }
 
 }

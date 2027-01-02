@@ -213,7 +213,7 @@ void QobuzSettingsPage::LoginSuccess() {
 void QobuzSettingsPage::LoginFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
-  QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
+  ShowError(tr("Authentication failed"), failure_reason);
   ui_->button_login->setEnabled(service_running());
 
 }
@@ -257,6 +257,6 @@ void QobuzSettingsPage::ApiCredentialsFetchError(const QString &error) {
 
   if (exiting() || !window()->isVisible()) return;
 
-  QMessageBox::warning(this, tr("Credential fetch failed"), error);
+  ShowError(tr("Credential fetch failed"), error);
 
 }

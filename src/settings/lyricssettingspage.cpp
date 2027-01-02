@@ -38,7 +38,6 @@
 #include <QPushButton>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QMessageBox>
 
 #include "settings.h"
 #include "settingsdialog.h"
@@ -544,7 +543,7 @@ void LyricsSettingsPage::AuthenticationFailure(const QString &error) {
 
   if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
-  if (isVisible()) QMessageBox::warning(this, tr("Authentication failed"), error);
+  if (isVisible()) ShowError(tr("Authentication failed"), error);
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
   ui_->button_authenticate->setEnabled(true);

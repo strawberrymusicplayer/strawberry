@@ -82,7 +82,6 @@ class SettingsDialog : public QDialog {
     Behaviour,
     Collection,
     Backend,
-    Playback,
     Playlist,
     Scrobbler,
     Covers,
@@ -98,8 +97,8 @@ class SettingsDialog : public QDialog {
     Waveform,
     Subsonic,
     Tidal,
-    Qobuz,
     Spotify,
+    Qobuz,
     Plex,
     Jellyfin,
     Radio,
@@ -135,8 +134,6 @@ class SettingsDialog : public QDialog {
 
   QTreeWidgetItem *AddCategory(const QString &name);
   void AddPage(const Page id, SettingsPage *page, QTreeWidgetItem *parent = nullptr);
-
-  void Apply();
 
  Q_SIGNALS:
   void ReloadSettings();

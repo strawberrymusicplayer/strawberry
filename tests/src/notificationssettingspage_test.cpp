@@ -237,6 +237,7 @@ TEST_F(NotificationsSettingsPageTest, BackgroundCanBeFullyOpaque) {
 }
 
 // Regression test: the duration was disabled when the settings were loaded with "Disable duration" on, also with native and tray notifications, which use the duration.
+// On macOS all the options beside the type are disabled without pretty OSD, so only the duration itself is checked, not the widget it's in.
 TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
 
   const QList<OSDSettings::Type> types = QList<OSDSettings::Type>() << OSDSettings::Type::Native << OSDSettings::Type::TrayPopup;
@@ -256,12 +257,12 @@ TEST_F(NotificationsSettingsPageTest, DisableDurationIsOnlyUsedWithPrettyOSD) {
     ASSERT_TRUE(radiobutton->isChecked());
     EXPECT_TRUE(checkbox_disable_duration->isChecked());
     EXPECT_FALSE(checkbox_disable_duration->isEnabled());
-    EXPECT_TRUE(spinbox_duration->isEnabled()) << static_cast<int>(type);
+    EXPECT_TRUE(spinbox_duration->isEnabledTo(spinbox_duration->parentWidget())) << static_cast<int>(type);
 
     radiobutton_pretty->setChecked(true);
     EXPECT_FALSE(spinbox_duration->isEnabled());
     radiobutton->setChecked(true);
-    EXPECT_TRUE(spinbox_duration->isEnabled());
+    EXPECT_TRUE(spinbox_duration->isEnabledTo(spinbox_duration->parentWidget()));
   }
 
 }
