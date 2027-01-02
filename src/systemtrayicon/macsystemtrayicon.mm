@@ -46,6 +46,9 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
+// The size of the dock tile is 128x128 points, this is the size in pixels on Retina screens.
+constexpr int kIconSize = 256;
+
 // Returns the text of the action for the dock menu, which has no mnemonics, so the '&' marking the mnemonic is removed, and "&&" is a literal '&'.
 QString MenuItemText(const QAction *action) {
 
@@ -250,8 +253,8 @@ class MacSystemTrayIconPrivate {
 
 SystemTrayIcon::SystemTrayIcon(QObject *parent)
     : QObject(parent),
-      normal_icon_(QPixmap(u":/pictures/strawberry.png"_s).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
-      grey_icon_(QPixmap(u":/pictures/strawberry-grey.png"_s).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
+      normal_icon_(QPixmap(u":/pictures/strawberry.png"_s).scaled(kIconSize, kIconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
+      grey_icon_(QPixmap(u":/pictures/strawberry-grey.png"_s).scaled(kIconSize, kIconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
       playing_icon_(u":/pictures/tiny-play.png"_s),
       paused_icon_(u":/pictures/tiny-pause.png"_s),
       trayicon_progress_(false),
