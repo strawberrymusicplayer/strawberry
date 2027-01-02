@@ -794,6 +794,14 @@ bool Song::genre_supported() const {
   return additional_tags_supported() || d->filetype_ == FileType::ASF;
 }
 
+bool Song::mood_supported() const {
+  return write_tags_supported();
+}
+
+bool Song::bpm_supported() const {
+  return write_tags_supported();
+}
+
 bool Song::compilation_supported() const {
   return additional_tags_supported();
 }
@@ -2349,6 +2357,8 @@ Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_so
   if (edited_song.performersort() != original_song.performersort()) song.set_performersort(edited_song.performersort());
   if (edited_song.grouping() != original_song.grouping()) song.set_grouping(edited_song.grouping());
   if (edited_song.genre() != original_song.genre()) song.set_genre(edited_song.genre());
+  if (edited_song.mood() != original_song.mood()) song.set_mood(edited_song.mood());
+  if (edited_song.bpm() != original_song.bpm()) song.set_bpm(edited_song.bpm());
   if (edited_song.comment() != original_song.comment()) song.set_comment(edited_song.comment());
   if (edited_song.lyrics() != original_song.lyrics()) song.set_lyrics(edited_song.lyrics());
   if (edited_song.synced_lyrics() != original_song.synced_lyrics()) song.set_synced_lyrics(edited_song.synced_lyrics());
