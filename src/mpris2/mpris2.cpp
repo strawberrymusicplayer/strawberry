@@ -319,19 +319,26 @@ QStringList Mpris2::SupportedMimeTypes() const {
                                          << u"application/x-ogm-audio"_s
                                          << u"audio/flac"_s
                                          << u"audio/ogg"_s
+                                         << u"audio/opus"_s
                                          << u"audio/vorbis"_s
                                          << u"audio/aac"_s
                                          << u"audio/mp4"_s
                                          << u"audio/mpeg"_s
                                          << u"audio/mpegurl"_s
+                                         << u"audio/wav"_s
+                                         << u"audio/vnd.wave"_s
+                                         << u"audio/aiff"_s
                                          << u"audio/vnd.rn-realaudio"_s
                                          << u"audio/x-flac"_s
                                          << u"audio/x-oggflac"_s
                                          << u"audio/x-vorbis"_s
                                          << u"audio/x-vorbis+ogg"_s
+                                         << u"audio/x-opus+ogg"_s
                                          << u"audio/x-speex"_s
                                          << u"audio/x-wav"_s
                                          << u"audio/x-wavpack"_s
+                                         << u"audio/x-aiff"_s
+                                         << u"audio/x-aifc"_s
                                          << u"audio/x-ape"_s
                                          << u"audio/x-mp3"_s
                                          << u"audio/x-mpeg"_s
