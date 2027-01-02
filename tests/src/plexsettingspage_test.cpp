@@ -24,16 +24,32 @@
 #include <memory>
 
 #include <QObject>
+#include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QIODevice>
+#include <QList>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPushButton>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QString>
 #include <QUrl>
 
+#include "includes/shared_ptr.h"
+#include "core/memorydatabase.h"
+#include "core/taskmanager.h"
+#include "core/urlhandlers.h"
 #include "settings/settings.h"
+#include "network/networkaccessmanager.h"
+#include "covermanager/albumcoverloader.h"
 #include "constants/plexsettings.h"
+#include "streaming/streamingservices.h"
 #include "plex/plexservice.h"
 #include "settings/plexsettingspage.h"
 
+using std::make_shared;
 using std::make_unique;
 using namespace Qt::Literals::StringLiterals;
 
@@ -140,5 +156,61 @@ TEST_F(PlexSettingsPageTest, SavedServerUrlIsShownAfterCancel) {
   EXPECT_EQ(u"http://saved.example.com:32400"_s, server_url_->currentText());
 
 }
+
+// Records the requests, the replies have no data, and nothing is sent to the network.
+class FakeNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QList<QNetworkRequest> requests;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+    requests << network_request;
+    return NetworkAccessManager::createRequest(GetOperation, QNetworkRequest(QUrl(u"data:,"_s)), nullptr);
+  }
+};
+
+class PlexSettingsPageVerifyCertificateTest : public ::testing::TestWithParam<bool> {
+ protected:
+  void SetUp() override {
+    Settings s;
+    s.remove(QLatin1String(PlexSettings::kSettingsGroup));
+    s.beginGroup(PlexSettings::kSettingsGroup);
+    s.setValue(PlexSettings::kEnabled, true);
+    s.setValue(PlexSettings::kToken, QByteArray("token").toBase64());
+    s.setValue(PlexSettings::kVerifyCertificate, !GetParam());
+    s.endGroup();
+    s.sync();
+  }
+
+  void TearDown() override {
+    Settings s;
+    s.remove(QLatin1String(PlexSettings::kSettingsGroup));
+  }
+};
+
+// Regression test: the connection was tested with the saved certificate option instead of the one shown on the page.
+TEST_P(PlexSettingsPageVerifyCertificateTest, TestUsesShownOption) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  const SharedPtr<StreamingServices> streaming_services = make_shared<StreamingServices>();
+  streaming_services->AddService(make_shared<PlexService>(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), network, make_shared<UrlHandlers>(), make_shared<AlbumCoverLoader>(nullptr)));
+
+  PlexSettingsPage page(nullptr, streaming_services);
+  page.Load();
+  page.findChild<QComboBox*>(u"server_url"_s)->setCurrentText(u"https://plex.example.com:32400"_s);
+  page.findChild<QCheckBox*>(u"checkbox_verify_certificate"_s)->setChecked(GetParam());
+  network->requests.clear();
+  page.findChild<QPushButton*>(u"button_test"_s)->click();
+
+  ASSERT_EQ(1, network->requests.count());
+  const QNetworkRequest network_request = network->requests.constFirst();
+  EXPECT_EQ(QUrl(u"https://plex.example.com:32400/identity"_s), network_request.url());
+  EXPECT_EQ(GetParam(), network_request.sslConfiguration().peerVerifyMode() != QSslSocket::VerifyNone);
+
+}
+
+INSTANTIATE_TEST_SUITE_P(VerifyCertificate, PlexSettingsPageVerifyCertificateTest, ::testing::Bool());
 
 }  // namespace

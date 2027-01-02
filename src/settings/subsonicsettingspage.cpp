@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -332,7 +332,7 @@ void SubsonicSettingsPage::TestClicked() {
   const SharedPtr<SubsonicService> subsonic_service = service<SubsonicService>();
   if (!subsonic_service) return;
 
-  subsonic_service->SendPingWithCredentials(server_url, ui_->username->text(), ui_->password->text(), ui_->auth_method_hex->isChecked() ? AuthMethod::Hex : AuthMethod::MD5);
+  subsonic_service->SendPingWithCredentials(server_url, ui_->username->text(), ui_->password->text(), ui_->auth_method_hex->isChecked() ? AuthMethod::Hex : AuthMethod::MD5, ui_->checkbox_http2->isChecked(), ui_->checkbox_verify_certificate->isChecked());
   ui_->button_test->setEnabled(false);
 
 }

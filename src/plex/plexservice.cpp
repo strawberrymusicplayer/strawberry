@@ -786,10 +786,10 @@ void PlexService::HandleConnectionTestReply(QNetworkReply *reply, const QUrl &ca
 }
 
 void PlexService::SendPing() {
-  SendPingWithSettings(server_url_, server_token());
+  SendPingWithSettings(server_url_, server_token(), verify_certificate_);
 }
 
-void PlexService::SendPingWithSettings(const QUrl &url, const QString &token) {
+void PlexService::SendPingWithSettings(const QUrl &url, const QString &token, const bool verify_certificate) {
 
   errors_.clear();
 
@@ -803,7 +803,7 @@ void PlexService::SendPingWithSettings(const QUrl &url, const QString &token) {
   network_request.setRawHeader("X-Plex-Client-Identifier", client_id_.toUtf8());
   network_request.setRawHeader("X-Plex-Token", token.toUtf8());
 
-  if (ping_url.scheme() == "https"_L1 && !verify_certificate_) {
+  if (ping_url.scheme() == "https"_L1 && !verify_certificate) {
     QSslConfiguration sslconfig = QSslConfiguration::defaultConfiguration();
     sslconfig.setPeerVerifyMode(QSslSocket::VerifyNone);
     network_request.setSslConfiguration(sslconfig);
