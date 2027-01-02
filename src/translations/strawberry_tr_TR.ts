@@ -6088,16 +6088,8 @@ Devam etmek istediğinizden emin misiniz?</translation>
       <translation>Aşağıya taşı</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Kontrol+Yukarı</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Yukarıya taşı</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Kontrol+Aşağı</translation>
     </message>
     <message>
       <source>Remove</source>

@@ -6089,16 +6089,8 @@ Er du sikker?</translation>
       <translation>Flytt nedover</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Opp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Flytt oppover</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Ned</translation>
     </message>
     <message>
       <source>Remove</source>

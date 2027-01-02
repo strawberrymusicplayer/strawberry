@@ -6084,16 +6084,8 @@ Are you sure you want to continue?</source>
       <translation>아래로 이동</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation type="unfinished">Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>위로 이동</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

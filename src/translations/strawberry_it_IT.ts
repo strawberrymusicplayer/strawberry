@@ -6092,16 +6092,8 @@ Sei sicuro di voler continuare?</translation>
       <translation>Sposta in basso</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Sù</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Sposta in alto</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Giù</translation>
     </message>
     <message>
       <source>Remove</source>

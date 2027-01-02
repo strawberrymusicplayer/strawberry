@@ -6089,16 +6089,8 @@ Deseja continuar?</translation>
       <translation>Para baixo</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl + Para cima</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Para cima</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl + Para baixo</translation>
     </message>
     <message>
       <source>Remove</source>

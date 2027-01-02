@@ -6089,16 +6089,8 @@ Weet je zeker dat je verder wilt gaan?</translation>
       <translation>Omlaag verplaatsen</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation type="unfinished">Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Omhoog verplaatsen</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

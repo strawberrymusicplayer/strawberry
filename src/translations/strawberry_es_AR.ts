@@ -6088,16 +6088,8 @@ Are you sure you want to continue?</source>
       <translation>Bajar</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Arriba</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Subir</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

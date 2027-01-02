@@ -6084,16 +6084,8 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
       <translation>Di chuyển xuống</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Di chuyển lên</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

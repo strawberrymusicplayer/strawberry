@@ -62,10 +62,9 @@ QueueView::QueueView(QWidget *parent)
   ui_->remove->setIcon(IconLoader::Load(u"edit-delete"_s));
   ui_->clear->setIcon(IconLoader::Load(u"edit-clear-list"_s));
 
-  // The delete key only removes the songs from the queue when the queue has the focus, the shortcut of the button would be for the whole window, so it would also remove the songs selected in the queue instead of the songs in the playlist.
-  QShortcut *remove_shortcut = new QShortcut(QKeySequence(QKeySequence::Delete), ui_->list);
-  remove_shortcut->setContext(Qt::WidgetShortcut);
-  QObject::connect(remove_shortcut, &QShortcut::activated, ui_->remove, &QToolButton::click);
+  AddListShortcut(QKeySequence(Qt::CTRL | Qt::Key_Down), ui_->move_down);
+  AddListShortcut(QKeySequence(Qt::CTRL | Qt::Key_Up), ui_->move_up);
+  AddListShortcut(QKeySequence(QKeySequence::Delete), ui_->remove);
 
   // Button connections
   QObject::connect(ui_->move_down, &QToolButton::clicked, this, &QueueView::MoveDown);
@@ -79,6 +78,15 @@ QueueView::QueueView(QWidget *parent)
 
 QueueView::~QueueView() {
   delete ui_;
+}
+
+// The keys only change the queue when the queue has the focus, a shortcut of the button would be for the whole window, so it would also change the songs selected in the queue when pressing the key in the playlist.
+void QueueView::AddListShortcut(const QKeySequence &key_sequence, QToolButton *button) {
+
+  QShortcut *shortcut = new QShortcut(key_sequence, ui_->list);
+  shortcut->setContext(Qt::WidgetShortcut);
+  QObject::connect(shortcut, &QShortcut::activated, button, &QToolButton::click);
+
 }
 
 void QueueView::SetPlaylistManager(SharedPtr<PlaylistManager> playlist_manager) {

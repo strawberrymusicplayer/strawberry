@@ -54,9 +54,6 @@
            <height>22</height>
           </size>
          </property>
-         <property name="shortcut">
-          <string>Ctrl+Down</string>
-         </property>
         </widget>
        </item>
        <item>
@@ -72,9 +69,6 @@
            <width>22</width>
            <height>22</height>
           </size>
-         </property>
-         <property name="shortcut">
-          <string>Ctrl+Up</string>
          </property>
         </widget>
        </item>

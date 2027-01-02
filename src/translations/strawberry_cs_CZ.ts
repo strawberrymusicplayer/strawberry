@@ -6099,16 +6099,8 @@ Opravdu chcete pokračovat?</translation>
       <translation>Posunout dolů</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation type="unfinished">Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Posunout nahoru</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Šipka dolů</translation>
     </message>
     <message>
       <source>Remove</source>

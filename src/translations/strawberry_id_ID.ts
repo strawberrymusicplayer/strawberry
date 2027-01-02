@@ -6084,16 +6084,8 @@ Apakah Anda yakin ingin melanjutkan?</translation>
       <translation>Pindah turun</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation type="unfinished">Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Pindah naik</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

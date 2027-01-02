@@ -6099,16 +6099,8 @@ Are you sure you want to continue?</source>
       <translation>Перемістити вниз</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Вгору</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Перемістити вгору</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Вниз</translation>
     </message>
     <message>
       <source>Remove</source>

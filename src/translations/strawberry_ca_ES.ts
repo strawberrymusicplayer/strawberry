@@ -6089,16 +6089,8 @@ Esteu segur que voleu continuar?</translation>
       <translation>Mou cap avall</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Amunt</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Mou cap amunt</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation type="unfinished">Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

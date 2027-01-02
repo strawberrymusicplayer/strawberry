@@ -119,6 +119,46 @@ TEST(QueueViewTest, DeleteKeyOnlyRemovesFromQueueWhenQueueHasFocus) {
 
 }
 
+// Regression test: Ctrl+Up and Ctrl+Down were shortcuts of the move buttons for the whole window, so pressing them in the playlist moved the song selected in the queue.
+TEST(QueueViewTest, MoveKeysOnlyMoveSongsWhenQueueHasFocus) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s) << MakeSong(u"Third"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0) << playlist.index(2, 0));
+
+  QWidget window;
+  QVBoxLayout *layout = new QVBoxLayout(&window);
+  QueueView *queue_view = new QueueView(&window);
+  QTreeView *other_view = new QTreeView(&window);
+  layout->addWidget(queue_view);
+  layout->addWidget(other_view);
+  QMetaObject::invokeMethod(queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+
+  QTreeView *queue_list = queue_view->findChild<QTreeView*>(u"list"_s);
+  queue_list->setCurrentIndex(playlist.queue()->index(1, 0));
+  ASSERT_TRUE(queue_view->findChild<QToolButton*>(u"move_up"_s)->isEnabled());
+  ASSERT_TRUE(queue_view->findChild<QToolButton*>(u"move_down"_s)->isEnabled());
+
+  const QSignalSpy spy_moved(playlist.queue(), &Queue::layoutChanged);
+  other_view->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([other_view]() { return other_view->hasFocus(); }));
+  for (const Qt::Key key : {Qt::Key_Up, Qt::Key_Down}) {
+    QTest::keyClick(other_view, key, Qt::ControlModifier);
+    // The shortcut of a button clicks the button after a moment.
+    QTest::qWait(300);
+    EXPECT_EQ(0, spy_moved.count());
+  }
+
+  queue_list->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([queue_list]() { return queue_list->hasFocus(); }));
+  QTest::keyClick(queue_list, Qt::Key_Down, Qt::ControlModifier);
+  EXPECT_EQ(1, spy_moved.count());
+  EXPECT_EQ(2, playlist.queue()->PositionOf(playlist.index(1, 0)));
+
+}
+
 // Regression test: the shortcuts of the move buttons were swapped, so Ctrl+Up moved the selected song down, and Ctrl+Down moved it up.
 TEST(QueueViewTest, MoveShortcutsMoveInDirectionOfArrow) {
 
@@ -141,7 +181,6 @@ TEST(QueueViewTest, MoveShortcutsMoveInDirectionOfArrow) {
   // The second song in the playlist is the one which is moved.
   const auto position = [&playlist]() { return playlist.queue()->PositionOf(playlist.index(1, 0)); };
   ASSERT_EQ(1, position());
-  // The shortcut of a button shows the button as pressed for a moment before it's clicked.
   const auto wait_for_move = [position](const int old_position) { return QTest::qWaitFor([position, old_position]() { return position() != old_position; }, 5000); };
 
   QTest::keyClick(queue_list, Qt::Key_Up, Qt::ControlModifier);

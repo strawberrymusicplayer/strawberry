@@ -6089,16 +6089,8 @@ Biztos, hogy folytatja?</translation>
       <translation>Mozgatás lefelé</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Fel</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Mozgatás felfelé</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Le</translation>
     </message>
     <message>
       <source>Remove</source>

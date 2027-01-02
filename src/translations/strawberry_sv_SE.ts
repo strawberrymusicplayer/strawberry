@@ -6089,16 +6089,8 @@ Are you sure you want to continue?</source>
       <translation>Flytta nedåt</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Upp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Flytta uppåt</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Ner</translation>
     </message>
     <message>
       <source>Remove</source>

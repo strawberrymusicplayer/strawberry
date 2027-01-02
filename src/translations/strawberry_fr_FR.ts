@@ -6089,16 +6089,8 @@ Are you sure you want to continue?</source>
       <translation>Déplacer vers le bas</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Haut</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Déplacer vers le haut</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Bas</translation>
     </message>
     <message>
       <source>Remove</source>

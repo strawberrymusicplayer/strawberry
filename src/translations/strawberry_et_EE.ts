@@ -6089,16 +6089,8 @@ Kas soovid jätkata?</translation>
       <translation>Liiguta alla</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Nool üles</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Liiguta üles</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Nool alla</translation>
     </message>
     <message>
       <source>Remove</source>

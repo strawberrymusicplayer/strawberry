@@ -31,6 +31,8 @@
 
 #include "includes/shared_ptr.h"
 
+class QKeySequence;
+class QToolButton;
 class Playlist;
 class PlaylistManager;
 class Ui_QueueView;
@@ -58,6 +60,7 @@ class QueueView : public QWidget {
   void Clear();
 
  private:
+  void AddListShortcut(const QKeySequence &key_sequence, QToolButton *button);
   QList<int> SelectedRows() const;
 
   Ui_QueueView *ui_;

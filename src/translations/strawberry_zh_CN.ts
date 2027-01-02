@@ -6084,16 +6084,8 @@ Are you sure you want to continue?</source>
       <translation>下移</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>上移</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

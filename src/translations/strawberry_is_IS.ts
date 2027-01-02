@@ -6089,16 +6089,8 @@ Ertu viss um að þú viljir halda áfram?</translation>
       <translation>Færa niður</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Upp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Færa upp</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Niður</translation>
     </message>
     <message>
       <source>Remove</source>

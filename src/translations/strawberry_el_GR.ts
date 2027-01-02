@@ -6089,16 +6089,8 @@ Are you sure you want to continue?</source>
       <translation>Μετακίνηση κάτω</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Up</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Μετακίνηση πάνω</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Down</translation>
     </message>
     <message>
       <source>Remove</source>

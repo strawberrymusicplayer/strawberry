@@ -6101,16 +6101,8 @@ Na pewno chcesz usunąć?</translation>
       <translation>Przesuń w dół</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Góra</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Przesuń w górę</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Dół</translation>
     </message>
     <message>
       <source>Remove</source>
