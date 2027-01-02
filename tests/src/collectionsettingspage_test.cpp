@@ -27,6 +27,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QListView>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QString>
 #include <QStringList>
@@ -211,6 +212,33 @@ TEST_F(CollectionSettingsPageTest, PreviousSizeIsNotKeptAfterSaving) {
   page_->Load();
   combobox_disk_cache_size->setCurrentIndex(index_mb);
   EXPECT_EQ(4, spinbox_disk_cache_size->value());
+
+}
+
+// Regression test: the button for removing a folder was enabled before a folder was selected.
+TEST_F(CollectionSettingsPageTest, RemoveFolderIsOnlyEnabledWithSelectedFolder) {
+
+  backend_->AddDirectory(u"/tmp/a"_s);
+  page_->Load();
+
+  QListView *list = page_->findChild<QListView*>(u"list"_s);
+  QPushButton *button_remove_directory = page_->findChild<QPushButton*>(u"remove_directory"_s);
+  ASSERT_NE(nullptr, list);
+  ASSERT_NE(nullptr, button_remove_directory);
+  ASSERT_EQ(1, list->model()->rowCount());
+  EXPECT_FALSE(button_remove_directory->isEnabled());
+
+  list->setCurrentIndex(list->model()->index(0, 0));
+  EXPECT_TRUE(button_remove_directory->isEnabled());
+
+  // No folder is selected after the settings are loaded again.
+  page_->Load();
+  EXPECT_FALSE(button_remove_directory->isEnabled());
+
+  list->setCurrentIndex(list->model()->index(0, 0));
+  button_remove_directory->click();
+  EXPECT_EQ(0, list->model()->rowCount());
+  EXPECT_FALSE(button_remove_directory->isEnabled());
 
 }
 
