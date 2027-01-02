@@ -26,8 +26,10 @@
 #include <QString>
 #include <QStringList>
 #include <QCheckBox>
+#include <QColor>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPalette>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QTest>
@@ -309,6 +311,32 @@ TEST_F(CoversSettingsPageTest, CoverTypeCanNotBeMovedWhenNoneIsSelected) {
   ASSERT_TRUE(CoverTypes(page)->selectedItems().isEmpty());
   EXPECT_FALSE(MoveUpEnabled(page));
   EXPECT_FALSE(MoveDownEnabled(page));
+
+}
+
+// Regression test: unchecked cover types were only greyed out after they were toggled, not when the settings were loaded.
+TEST_F(CoversSettingsPageTest, UncheckedCoverTypesAreGreyedOut) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kTypes, QStringList() << u"art_embedded"_s << u"art_manual"_s);
+  }
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  const QColor checked_color = page.palette().color(QPalette::Active, QPalette::Text);
+  const QColor unchecked_color = page.palette().color(QPalette::Disabled, QPalette::Text);
+  ASSERT_NE(checked_color, unchecked_color);
+
+  page.Load();
+
+  const QListWidget *types = CoverTypes(page);
+  ASSERT_EQ(AlbumCoverLoaderOptions::DefaultTypes().count(), types->count());
+  for (int i = 0; i < types->count(); ++i) {
+    SCOPED_TRACE(types->item(i)->text().toStdString());
+    EXPECT_EQ(i < 2 ? Qt::Checked : Qt::Unchecked, types->item(i)->checkState());
+    EXPECT_EQ(i < 2 ? checked_color : unchecked_color, types->item(i)->foreground().color());
+  }
 
 }
 

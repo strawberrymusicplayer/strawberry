@@ -532,6 +532,7 @@ void CoversSettingsPage::AddAlbumCoverArtType(const QString &name, const QString
   item->setData(Type_Role_Name, name);
   item->setText(description);
   item->setCheckState(enabled ? Qt::Checked : Qt::Unchecked);
+  item->setForeground(enabled ? palette().color(QPalette::Active, QPalette::Text) : palette().color(QPalette::Disabled, QPalette::Text));
   ui_->types->addItem(item);
 
 }
